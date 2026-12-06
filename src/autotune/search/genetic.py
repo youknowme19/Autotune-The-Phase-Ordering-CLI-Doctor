@@ -206,6 +206,7 @@ class GeneticAlgorithmEngine:
             opt_version=self.compiler.opt_version or "opt",
             target_arch=getattr(self.compiler, "target_arch", platform.machine()),
             os_name=getattr(self.compiler, "os_name", platform.system()),
+            compilation_flags=" ".join(getattr(self.compiler, "extra_flags", []) or []),
         )
 
         corr_key = self.cache_mgr.compute_correctness_key(

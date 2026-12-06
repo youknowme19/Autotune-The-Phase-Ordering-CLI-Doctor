@@ -7,7 +7,7 @@ import platform
 import subprocess
 import tempfile
 import time
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from pydantic import BaseModel, Field
 
 from autotune.doctor.checks import find_tool
@@ -52,6 +52,7 @@ class CompilerDriver:
         clangxx_path: Optional[str] = None,
         opt_path: Optional[str] = None,
         target_arch: Optional[str] = None,
+        extra_flags: Optional[List[str]] = None,
     ):
         self.clang_path = find_tool("clang", clang_path) or "clang"
         if clangxx_path:
@@ -65,10 +66,66 @@ class CompilerDriver:
         self.opt_path = find_tool("opt", opt_path)
         self.target_arch = target_arch or platform.machine()
         self.os_name = platform.system()
+        self.extra_flags: List[str] = list(extra_flags or [])
         self.validator = PassValidator(opt_path=self.opt_path)
 
         self.clang_version: str = "Clang"
         self.opt_version: str = "Opt"
+
+    @staticmethod
+    def split_compile_and_link_flags(flags: Optional[List[str]]) -> Tuple[List[str], List[str]]:
+        """Split user-supplied compiler/linker flags into compile-stage and link-stage lists."""
+        if not flags:
+            return [], []
+
+        compile_flags: List[str] = []
+        link_flags: List[str] = []
+        two_token_compile = {"-I", "-isystem", "-iquote", "-idirafter", "-D", "-U", "-include", "-x"}
+        two_token_link = {"-L", "-l", "-F", "-framework"}
+        two_token_both = {"-arch", "-target"}
+
+        i = 0
+        while i < len(flags):
+            tok = flags[i]
+            if tok in two_token_compile and i + 1 < len(flags):
+                compile_flags.extend([tok, flags[i + 1]])
+                i += 2
+                continue
+            if tok in two_token_link and i + 1 < len(flags):
+                link_flags.extend([tok, flags[i + 1]])
+                i += 2
+                continue
+            if tok in two_token_both and i + 1 < len(flags):
+                pair = [tok, flags[i + 1]]
+                compile_flags.extend(pair)
+                link_flags.extend(pair)
+                i += 2
+                continue
+
+            if tok.startswith(("-l", "-L", "-Wl,", "-F", "-static", "-shared", "-rdynamic")):
+                link_flags.append(tok)
+            elif tok in ("-pthread",) or tok.startswith("-stdlib="):
+                compile_flags.append(tok)
+                link_flags.append(tok)
+            elif tok.startswith(("-I", "-isystem", "-D", "-U", "-std=", "-W", "-x")):
+                compile_flags.append(tok)
+            elif tok.startswith(("-march=", "-mcpu=", "-mtune=", "-m")):
+                compile_flags.append(tok)
+                link_flags.append(tok)
+            else:
+                compile_flags.append(tok)
+            i += 1
+
+        return compile_flags, link_flags
+
+    def _merge_flags(self, extra_flags: Optional[List[str]]) -> List[str]:
+        """Combine instance-level default flags with per-call flags."""
+        merged: List[str] = []
+        if self.extra_flags:
+            merged.extend(self.extra_flags)
+        if extra_flags:
+            merged.extend(extra_flags)
+        return merged
 
     def get_compiler_for_source(self, source_path: str) -> str:
         """Automatically select clang for C or clang++ for C++ based on file extension."""
@@ -82,6 +139,7 @@ class CompilerDriver:
         source_path: str,
         output_bitcode_path: str,
         timeout_seconds: float = 20.0,
+        extra_flags: Optional[List[str]] = None,
     ) -> CompilationResult:
         """Step 1: Compile C/C++ source to unoptimized LLVM bitcode without optnone attribute."""
         if not os.path.exists(source_path):
@@ -106,10 +164,16 @@ class CompilerDriver:
             output_bc,
         ]
 
-        # Add modern C++ standard flag if source is C++
+        compile_flags, _ = self.split_compile_and_link_flags(self._merge_flags(extra_flags))
+        has_std_flag = any(f.startswith("-std=") for f in compile_flags)
+
+        # Add modern C++ standard flag if source is C++ and user did not specify one
         _, ext = os.path.splitext(source_path)
-        if ext in self.CPP_EXTENSIONS:
+        if ext in self.CPP_EXTENSIONS and not has_std_flag:
             cmd.insert(1, "-std=c++20")
+
+        if compile_flags:
+            cmd.extend(compile_flags)
 
         start_t = time.perf_counter()
         try:
@@ -242,6 +306,7 @@ class CompilerDriver:
         timeout_seconds: float = 20.0,
         lto: Optional[str] = None,
         sanitize: Optional[str] = None,
+        source_path: Optional[str] = None,
     ) -> CompilationResult:
         """Step 3: Compile optimized bitcode into native machine executable with optional LTO and sanitizers."""
         if not os.path.exists(bitcode_path):
@@ -252,7 +317,8 @@ class CompilerDriver:
         output_bin = os.path.abspath(output_binary_path)
         os.makedirs(os.path.dirname(output_bin), exist_ok=True)
 
-        cmd = [self.clang_path]
+        linker_bin = self.get_compiler_for_source(source_path) if source_path else self.clang_path
+        cmd = [linker_bin]
         if platform.system() == "Darwin" and self.target_arch:
             cmd.extend(["-arch", self.target_arch])
 
@@ -264,8 +330,9 @@ class CompilerDriver:
             cmd.append(f"-fsanitize={sanitize}")
 
         cmd.extend([os.path.abspath(bitcode_path), "-o", output_bin])
-        if extra_flags:
-            cmd.extend(extra_flags)
+        _, link_flags = self.split_compile_and_link_flags(self._merge_flags(extra_flags))
+        if link_flags:
+            cmd.extend(link_flags)
 
         start_t = time.perf_counter()
         try:
@@ -326,8 +393,9 @@ class CompilerDriver:
             cmd.extend(["-arch", self.target_arch])
 
         cmd.extend([os.path.abspath(source_path), "-o", output_bin])
-        if extra_flags:
-            cmd.extend(extra_flags)
+        merged_flags = self._merge_flags(extra_flags)
+        if merged_flags:
+            cmd.extend(merged_flags)
 
         start_t = time.perf_counter()
         try:
@@ -530,7 +598,7 @@ class CompilerDriver:
                 opt_bc = os.path.join(tmpdir, "opt.bc")
 
                 # Step 1: Lower C/C++ to raw bitcode (-disable-O0-optnone)
-                step1 = self.compile_bitcode(source_path, raw_bc)
+                step1 = self.compile_bitcode(source_path, raw_bc, extra_flags=extra_flags)
                 if not step1.success:
                     return step1
 
@@ -540,7 +608,12 @@ class CompilerDriver:
                     return step2
 
                 # Step 3: Emit native machine executable
-                step3 = self.emit_executable(opt_bc, output_bin, extra_flags=extra_flags)
+                step3 = self.emit_executable(
+                    opt_bc,
+                    output_bin,
+                    extra_flags=extra_flags,
+                    source_path=source_path,
+                )
                 elapsed_ms = (time.perf_counter() - start_t) * 1000.0
 
                 if step3.success:
@@ -566,8 +639,9 @@ class CompilerDriver:
                 "-o",
                 output_bin,
             ]
-            if extra_flags:
-                cmd.extend(extra_flags)
+            merged_flags = self._merge_flags(extra_flags)
+            if merged_flags:
+                cmd.extend(merged_flags)
             res = subprocess.run(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30
             )

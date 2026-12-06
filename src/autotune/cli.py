@@ -122,6 +122,8 @@ def doctor(
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Quiet output mode for logs"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose debug logging"),
     resume: Optional[str] = typer.Option(None, "--resume", help="Resume experiment snapshot ID"),
+    cflags: Optional[str] = typer.Option(None, "--cflags", help="Extra compiler/linker flags (e.g. '-I./include -lm -march=native')"),
+    compile_commands: Optional[str] = typer.Option(None, "--compile-commands", help="Path to compile_commands.json to auto-extract flags"),
 ):
     """Flagship Command: Analyze workload, search optimal LLVM pass pipelines, validate, and export reports."""
     if source is None:
@@ -177,6 +179,8 @@ def doctor(
             ci_mode=ci,
             progress_callback=on_progress,
             resume_snapshot=resume,
+            cflags=cflags,
+            compile_commands=compile_commands,
         )
 
         if ci:

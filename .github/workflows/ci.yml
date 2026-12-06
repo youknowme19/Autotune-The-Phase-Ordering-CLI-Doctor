@@ -24,7 +24,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install ruff black flake8
 
-      - name: Run Ruff Linter
+      - name: Run Ruff Critical Linter
+        run: |
+          ruff check src/ tests/ --select E9,F63,F7,F82
+
+      - name: Run Ruff Style Linter
         run: |
           ruff check src/ tests/ --exit-zero
 

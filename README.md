@@ -190,7 +190,18 @@ Options:
   --correctness-strategy [exitcode|numeric] Validation verification strategy
   -o, --output-json PATH                Path to export structured JSON report
   --export-sh PATH                      Export standalone reproduction shell script
+  --cflags TEXT                         Extra compiler/linker flags (e.g. "-I./include -lm -march=native")
+  --compile-commands PATH               Path to compile_commands.json to auto-extract project flags
   --no-llm                              Enforce 100% offline heuristic search (zero network calls)
+```
+
+**Real-World C/C++ Project Usage (CMake / Custom Headers / Libraries):**
+```bash
+# Pass custom include paths, macros, and libraries directly:
+autotune doctor src/solver.cpp --cflags "-I./include -DFULL_PRECISION -lm -march=native"
+
+# Or auto-extract flags from your CMake/Meson/Bear compilation database:
+autotune doctor src/solver.cpp --compile-commands build/compile_commands.json
 ```
 
 ### `autotune profile`

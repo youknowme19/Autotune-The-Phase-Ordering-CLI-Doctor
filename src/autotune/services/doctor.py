@@ -7,6 +7,7 @@ rigorous statistical validation, evidence scoring, IR/assembly analysis, and art
 import hashlib
 import json
 import os
+import shlex
 import sys
 import tempfile
 import time
@@ -22,6 +23,7 @@ from autotune.benchmark.stability import StabilityAnalyzer
 from autotune.config import CredentialStore
 from autotune.doctor.checks import run_doctor_checks, DoctorReport
 from autotune.llm import get_llm_client
+from autotune.llvm.compile_commands import extract_flags_from_compile_commands
 from autotune.llvm.compiler import CompilerDriver, AssemblyMetrics
 from autotune.llvm.passes import PassSequence
 from autotune.reporting.evidence import EvidenceEvaluator, EvidenceScore, EvidenceGrade
@@ -106,6 +108,8 @@ class DoctorService:
         ci_mode: bool = False,
         progress_callback: Optional[Any] = None,
         resume_snapshot: Optional[str] = None,
+        cflags: Optional[str] = None,
+        compile_commands: Optional[str] = None,
     ) -> DoctorResult:
         if not os.path.exists(source):
             raise FileNotFoundError(f"Source kernel file '{source}' not found.")
@@ -132,10 +136,17 @@ class DoctorService:
         if not doc_report.clang_ok:
             raise RuntimeError("Clang compiler not available on system PATH.")
 
+        resolved_flags: List[str] = []
+        if compile_commands:
+            resolved_flags.extend(extract_flags_from_compile_commands(compile_commands, source))
+        if cflags:
+            resolved_flags.extend(shlex.split(cflags))
+
         compiler = CompilerDriver(
             clang_path=doc_report.clang_path,
             clangxx_path=doc_report.clangxx_path,
             opt_path=doc_report.opt_path,
+            extra_flags=resolved_flags,
         )
         runner = get_performance_runner(
             platform_name=doc_report.os_name,

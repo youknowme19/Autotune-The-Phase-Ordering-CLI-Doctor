@@ -62,6 +62,9 @@ tmp/
 .autotune_runs/
 .autotune/
 polybench/
+build_demo/
+*.profraw
+*.profdata
 
 
 

@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+title: "Autotune: The LLVM Phase-Ordering CLI Doctor"
+message: "If you use Autotune in your research or compiler benchmarking, please cite this software."
+type: software
+authors:
+  - alias: "youknowme19"
+    name: "Autotune Contributors"
+repository-code: "https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor"
+url: "https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor"
+license: Apache-2.0
+version: "0.5.0"
+keywords:
+  - llvm
+  - compiler-optimization
+  - phase-ordering
+  - autotuning
+  - genetic-algorithm
+  - statistical-validation
