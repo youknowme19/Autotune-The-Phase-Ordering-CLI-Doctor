@@ -106,10 +106,19 @@ flowchart TD
 ### 1. Installation
 
 ```bash
-# Install from PyPI:
+# Recommended (isolated CLI install via pipx):
+pipx install autotune-doctor
+
+# Or via pip:
 pip install autotune-doctor
 
-# Or install latest developer build:
+# Or zero-setup Docker (includes LLVM/Clang toolchain):
+docker run --rm -v "$PWD:/work" ghcr.io/youknowme19/autotune doctor /work/kernel.c
+
+# Or Homebrew (macOS / Linux):
+brew install --HEAD packaging/homebrew/autotune.rb
+
+# Or install latest developer build from source:
 git clone https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor.git
 cd Autotune-The-Phase-Ordering-CLI-Doctor
 pip install -e ".[dev]"
