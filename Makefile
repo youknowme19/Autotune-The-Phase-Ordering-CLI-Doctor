@@ -28,5 +28,5 @@ diagnose:
 	autotune diagnose ./examples/simple_loop/kernel.c --workload ./examples/simple_loop/input.txt
 
 clean:
-	rm -rf build/ dist/ *.egg-info .pytest_cache/ .coverage tmp/ .autotune_cache/
+	rm -rf build/ build_demo/ dist/ *.egg-info .pytest_cache/ .coverage tmp/ .autotune_cache/ *.bc *.dot .*.dot
 	find . -type d -name "__pycache__" -exec rm -rf {} +
