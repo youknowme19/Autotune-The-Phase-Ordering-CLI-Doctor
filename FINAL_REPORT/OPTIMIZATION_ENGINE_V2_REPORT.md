@@ -148,10 +148,11 @@ Raw JSON: `AUDIT/raw/v2_integrated_summary.json`
 
 ## 9. Remaining Problems & Honest Recommendation
 
-### Remaining Technical Issues
-1. **Tighten `retained_baseline` gate to require `grade in ("A", "B")`**: Currently `retained_baseline` only checks `speedup < 1.0` or failed correctness, so noisy Grade C (`conv2d` seed 42 `1.47×`) and parity Grade D candidates at `>= 1.00×` are not automatically reverted to `-O3`.
-2. **Search-space variance on `gemv` / `conv2d` / `matrix_transpose`**: Short GA runs sometimes drift away from `default<O3>` during crossover/mutation; elitism should strictly preserve the `default<O3>` anchor across every generation.
-3. **Apple M4 battery/DVFS noise**: Interleaved A/B timing on AC power (and in-kernel `__AUTOTUNE_TIME_NS__:` timing for `<10 ms` kernels) is needed before claiming statistically stable wins on `conv2d` / `spmv` / `fft`.
+### Historical Issues (Resolved) & Remaining Technical Issues
+1. **[RESOLVED in `381cc48`] Statistical acceptance gate**: Previously `retained_baseline` checked only `speedup < 1.0` or correctness failure. Current `DoctorService` uses `classify_candidate_outcome()` requiring correctness, `speedup >= 1.02×`, Bonferroni-equivalent adjusted `p < 0.05`, and `CV <= 15%` (`retained_baseline = outcome != "PERFORMANCE_IMPROVED"`).
+2. **[RESOLVED in `381cc48`] `default<O3>` anchor retention**: `GeneticAlgorithmEngine.ensure_baseline_anchor()` now pins `default<O3>` across every generation without displacing elites.
+3. **[Open] Apple M4 battery/DVFS noise**: Controlled AC-power interleaved runs (and in-kernel `__AUTOTUNE_TIME_NS__:` timing for `<10 ms` kernels) are still needed before claiming statistically stable wins on `conv2d` / `spmv` / `fft`.
+4. **[Resolved for cross-version CI] `default<Os>` / `default<Oz>` removal**: Newer Homebrew LLVM `opt` (macOS CI) rejects `default<Os>` and `default<Oz>`, recommending `O2` with `optsize`/`minsize` attributes. Removed both from universal `KNOWN_VALID_PASSES` (**46** universally supported passes) and updated the `regalloc` relief seed to `default<O2>`.
 
 ### Honest LLVM Community Review Recommendation
 **YES — ready for an honest Show & Tell / technical feedback post on LLVM Discourse**, provided it is framed as a **reproducible research CLI & empirical report** (not a claim of generally beating `-O3`). The strongest technical hooks for LLVM developers are:

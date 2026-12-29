@@ -59,9 +59,14 @@ def test_heuristic_seed_client_uses_remarks_deterministically():
     )
     seeds = HeuristicSeedClient().generate_candidates(features, count=8, remarks_summary=remarks)
     pass_lists = [s.passes for s in seeds]
+    from autotune.llvm.passes import KNOWN_VALID_PASSES
+
+    assert "default<Os>" not in KNOWN_VALID_PASSES
+    assert "default<Oz>" not in KNOWN_VALID_PASSES
     assert ["default<O3>"] in pass_lists
     assert any("vector-combine" in p for p in pass_lists)
-    assert any("default<Os>" in p for p in pass_lists)
+    assert any("default<O2>" in p for p in pass_lists)
+    assert not any("default<Os>" in p or "default<Oz>" in p for p in pass_lists)
 
 
 def test_remarks_missing_file_and_malformed_yaml():

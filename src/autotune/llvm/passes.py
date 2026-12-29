@@ -12,8 +12,6 @@ KNOWN_VALID_PASSES: Set[str] = {
     "default<O1>",
     "default<O2>",
     "default<O3>",
-    "default<Os>",
-    "default<Oz>",
     "mem2reg",
     "gvn",
     "instcombine",

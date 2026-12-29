@@ -93,8 +93,8 @@ class HeuristicSeedClient(LLMClient):
                 candidates.append(
                     LLMPassPipelineCandidate(
                         name="Remarks-Guided Register-Pressure Relief",
-                        rationale="Size/register-pressure-conscious pipeline triggered by missed regalloc remarks.",
-                        passes=["default<Os>", "gvn", "simplifycfg", "dce"],
+                        rationale="Lighter -O2 pipeline triggered by missed regalloc remarks (avoids default<Os>, removed in newer LLVM opt).",
+                        passes=["default<O2>", "gvn", "simplifycfg", "dce"],
                     )
                 )
 
