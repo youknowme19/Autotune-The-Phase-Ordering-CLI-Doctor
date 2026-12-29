@@ -61,7 +61,12 @@ KNOWN_PASS_CLASSIFICATIONS: Dict[str, PassType] = {
     # Loop passes requiring loop-mssa adapter
     "licm": PassType.LOOP,
 
-    # Module passes
+    # Module passes & baseline-aware default NPM pipelines
+    "default<O1>": PassType.MODULE,
+    "default<O2>": PassType.MODULE,
+    "default<O3>": PassType.MODULE,
+    "default<Os>": PassType.MODULE,
+    "default<Oz>": PassType.MODULE,
     "inline": PassType.MODULE,
     "always-inline": PassType.MODULE,
     "globalopt": PassType.MODULE,

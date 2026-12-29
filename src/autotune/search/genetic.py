@@ -501,9 +501,30 @@ class GeneticAlgorithmEngine:
                         seen_hashes.add(child_hash)
                         new_individuals.append(Individual(sequence=child_seq, origin=cand_origin))
 
-                pop.individuals = new_individuals[: self.population_size]
+                pop.individuals = self.ensure_baseline_anchor(
+                    new_individuals[: self.population_size],
+                    anchor_seq=PassSequence(passes=["default<O3>"]),
+                )
 
             return pop
+
+    @staticmethod
+    def ensure_baseline_anchor(
+        individuals: List[Individual],
+        anchor_seq: Optional[PassSequence] = None,
+    ) -> List[Individual]:
+        """Guarantee that the reference default<O3> anchor survives every generation."""
+        anchor = anchor_seq or PassSequence(passes=["default<O3>"])
+        if any(ind.sequence.passes == anchor.passes for ind in individuals):
+            return individuals
+        updated = list(individuals)
+        anchor_ind = Individual(sequence=anchor, origin="baseline_anchor")
+        if updated:
+            # Replace the last individual so elites at the front are never displaced
+            updated[-1] = anchor_ind
+        else:
+            updated.append(anchor_ind)
+        return updated
 
     def run_final_confirmation(
         self,

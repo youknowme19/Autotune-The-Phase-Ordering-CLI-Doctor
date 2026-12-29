@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added (Optimization Engine V2)
+- **Backend `-O3` CodeGen Fix**: `CompilerDriver.emit_executable()` and `PrescriptionBuilder.build()` now invoke `-O3 -Xclang -disable-llvm-optzns`, enabling true `-O3` backend machine codegen without re-running Clang's middle-end IR pass pipeline. Bumped `CACHE_SCHEMA_VERSION` to `2` to invalidate stale `-O0`-codegen entries.
+- **Permanent `default<O3>` Anchor & Baseline-Aware Search**: Added `default<O1>`, `default<O2>`, `default<O3>`, `default<Os>`, and `default<Oz>` as `PassType.MODULE` (48/48 `KNOWN_VALID_PASSES` verified on Homebrew LLVM `22.1.8`) and pinned `default<O3>` across every generation via `GeneticAlgorithmEngine.ensure_baseline_anchor()`.
+- **5-State Statistical Acceptance Gate**: Added `classify_candidate_outcome()` (`CORRECTNESS_FAILED`, `PERFORMANCE_REGRESSION`, `PERFORMANCE_INCONCLUSIVE`, `PERFORMANCE_PARITY`, `PERFORMANCE_IMPROVED`) with `retained_baseline` fallback to verified `-O3`.
+- **Interleaved AB/BA Paired Benchmarking (`src/autotune/benchmark/paired.py`)**: Power-source detection, exact two-sided Student's *t* `p`-value (pure-Python regularized incomplete beta), small-sample `t`-critical 95% CIs, `NaN`/`inf`/negative guards, and `holm_bonferroni_adjust()` (applied conservatively as Bonferroni-equivalent in `DoctorService.run()`).
+- **LLVM YAML Optimization Remarks (`src/autotune/llvm/remarks.py`)**: Dependency-free `-fsave-optimization-record=yaml` parser wired into `HeuristicSeedClient` to inject remarks-guided offline refinement seeds.
+- **Non-Blocking Async Stdin**: Moved `stdin` delivery onto a daemon thread in `SandboxExecutor` so timeouts cover full execution including large unread stdin.
+- **LLVM Discourse Draft & Reports**: Added `docs/llvm-discourse-show-and-tell.md` and `FINAL_REPORT/OPTIMIZATION_ENGINE_V2_REPORT.md`.
+
 ### Fixed
 - **Executable Reproducible Commands (`F-01`)**: Fixed `PrescriptionBuilder.build()` to emit `opt -passes='function(...)'` and `clang -x ir -` instead of `-x assembler -` and raw pass names.
 - **Statistical Integrity in `bench-suite` (`F-02`)**: Removed synthetic constant candidate samples `[best.fitness] * len(b_samples)` from Welch's *t*-test calculation in `stress/orchestrator.py`.

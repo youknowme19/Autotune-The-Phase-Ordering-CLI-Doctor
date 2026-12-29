@@ -318,7 +318,9 @@ class CompilerDriver:
         os.makedirs(os.path.dirname(output_bin), exist_ok=True)
 
         linker_bin = self.get_compiler_for_source(source_path) if source_path else self.clang_path
-        cmd = [linker_bin]
+        # Use -O3 backend codegen (RegAllocGreedy, MachineLICM, scheduling) while
+        # disabling Clang's middle-end IR pass pipeline so opt's exact pass order is preserved.
+        cmd = [linker_bin, "-O3", "-Xclang", "-disable-llvm-optzns"]
         if platform.system() == "Darwin" and self.target_arch:
             cmd.extend(["-arch", self.target_arch])
 

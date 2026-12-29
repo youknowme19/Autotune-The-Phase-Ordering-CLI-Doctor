@@ -363,9 +363,10 @@ pytest tests/unit/test_audit_regressions.py -v
 ```
 
 **Latest Verified Result (macOS ARM64, Python 3.11.15, Homebrew LLVM 22.1.8):**
-- **173 passed** across the full unit, regression, and integration suite (plus execution-hardening tests in [tests/unit/test_execution_hardening.py](tests/unit/test_execution_hardening.py)).
-- **43/43** `KNOWN_VALID_PASSES` accepted by installed `opt 22.1.8`.
-- **Engineering & LLVM Readiness Reports:** [FINAL_REPORT/FINAL_ENGINEERING_READINESS_REPORT.md](FINAL_REPORT/FINAL_ENGINEERING_READINESS_REPORT.md) · [FINAL_REPORT/LLVM_COMMUNITY_READINESS.md](FINAL_REPORT/LLVM_COMMUNITY_READINESS.md).
+- **208 passed** across the full unit, regression, statistical, execution-hardening, and integration suite.
+- **48/48** `KNOWN_VALID_PASSES` (including `default<O1>`–`default<Oz>`) accepted by installed `opt 22.1.8`.
+- **Backend CodeGen:** `emit_executable()` uses `-O3 -Xclang -disable-llvm-optzns` (preserving `opt`'s middle-end IR while enabling `-O3` backend codegen).
+- **Reports & Discourse Draft:** [FINAL_REPORT/OPTIMIZATION_ENGINE_V2_REPORT.md](FINAL_REPORT/OPTIMIZATION_ENGINE_V2_REPORT.md) · [FINAL_REPORT/FINAL_ENGINEERING_READINESS_REPORT.md](FINAL_REPORT/FINAL_ENGINEERING_READINESS_REPORT.md) · [docs/llvm-discourse-show-and-tell.md](docs/llvm-discourse-show-and-tell.md).
 
 ---
 
@@ -403,8 +404,8 @@ Good first contribution areas:
 
 ## Roadmap
 
-- **Completed:** LLVM 14–22 NPM driver, alias canonicalization (43/43 on LLVM 22.1.8), `--cflags` / `--compile-commands`, C++ stdlib linking, offline `--no-llm` mode, streaming bounded 10 MB stdout/stderr capture, correctness gates, statistical confirmation, GHCR Dockerfile, `CITATION.cff`, audit fixes and regression suite, repository cleanup and documentation alignment.
-- **Planned:** In-kernel timing parser (`__AUTOTUNE_TIME_NS__`) in `MacOSPerformanceRunner`, POSIX `setrlimit` bounds in `SandboxExecutor`, `BASELINE_FAILURE` explicit verdict, expanded `stress/orchestrator.py` failure classification.
+- **Completed:** LLVM 14–22 NPM driver (`48/48` passes on LLVM `22.1.8`), `-O3 -Xclang -disable-llvm-optzns` backend lowering, permanent `default<O3>` anchor, live LLVM YAML remarks seeding, interleaved AB/BA Student's *t* paired confirmation with conservative Bonferroni-equivalent gating, `--cflags` / `--compile-commands`, C++ stdlib linking, offline `--no-llm` mode, streaming bounded 10 MB stdout/stderr capture with async stdin, correctness gates, GHCR Dockerfile, and `CITATION.cff`.
+- **Planned:** Controlled AC-power multi-seed reruns, in-kernel timing parser (`__AUTOTUNE_TIME_NS__`) in `MacOSPerformanceRunner`, POSIX `setrlimit` bounds in `SandboxExecutor`, `BASELINE_FAILURE` explicit verdict, expanded `stress/orchestrator.py` failure classification.
 - **Research Opportunities:** Controlled LLM-vs-heuristic multi-seed ablations, cross-architecture Linux `x86_64` benchmarks, optimization-remarks root-cause attribution, multi-TU LTO bitcode tuning.
 
 ---

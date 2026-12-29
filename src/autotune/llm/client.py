@@ -46,10 +46,57 @@ class HeuristicSeedClient(LLMClient):
     """Zero-API offline heuristic seed generator deriving pass sequences from AST code features."""
 
     def generate_candidates(
-        self, features: CompactCodeFeatures, count: int = 4
+        self,
+        features: CompactCodeFeatures,
+        count: int = 4,
+        remarks_summary: Optional[object] = None,
     ) -> List[PassSequence]:
         candidates: List[LLMPassPipelineCandidate] = []
         summary = features.summary
+
+        # 0. Baseline-aware anchor & post-O3/O2 refinement seeds (prevents regression below -O3)
+        candidates.append(
+            LLMPassPipelineCandidate(
+                name="Baseline O3 Anchor Pipeline",
+                rationale="Include LLVM default<O3> module pipeline as a non-regressing search floor.",
+                passes=["default<O3>"],
+            )
+        )
+        candidates.append(
+            LLMPassPipelineCandidate(
+                name="O3 Post-Vectorization Refinement",
+                rationale="Start from default<O3> and run targeted vectorization and instcombine cleanup.",
+                passes=["default<O3>", "loop-vectorize", "slp-vectorizer", "instcombine"],
+            )
+        )
+
+        # 0b. Remarks-guided offline seeds when LLVM optimization remarks are available
+        if remarks_summary is not None and getattr(remarks_summary, "success", False):
+            top_missed = getattr(remarks_summary, "top_missed_passes", {}) or {}
+            if getattr(remarks_summary, "missed_vectorization_count", 0) > 0:
+                candidates.append(
+                    LLMPassPipelineCandidate(
+                        name="Remarks-Guided Vectorization Refinement",
+                        rationale="Targeted post-O3 vectorization cleanup triggered by missed vectorization remarks.",
+                        passes=["default<O3>", "sroa", "loop-vectorize", "slp-vectorizer", "vector-combine", "instcombine"],
+                    )
+                )
+            if "gvn" in top_missed or "licm" in top_missed:
+                candidates.append(
+                    LLMPassPipelineCandidate(
+                        name="Remarks-Guided GVN/LICM Refinement",
+                        rationale="Redundancy and loop-invariant cleanup triggered by missed GVN/LICM remarks.",
+                        passes=["default<O3>", "sroa", "early-cse", "gvn", "licm", "dce"],
+                    )
+                )
+            if "regalloc" in top_missed:
+                candidates.append(
+                    LLMPassPipelineCandidate(
+                        name="Remarks-Guided Register-Pressure Relief",
+                        rationale="Lighter -O2 pipeline triggered by missed regalloc remarks (avoids default<Os>, removed in newer LLVM opt).",
+                        passes=["default<O2>", "gvn", "simplifycfg", "dce"],
+                    )
+                )
 
         # 1. Loop-heavy sequence
         if summary.loop_count > 0:
