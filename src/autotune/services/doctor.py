@@ -398,11 +398,13 @@ class DoctorService:
                 "decision_explanation": (
                     f"Outcome={outcome}; accepted_speedup={accepted_speedup:.2f}x "
                     f"(candidate_speedup={confirmed_speedup:.2f}x, raw_p={raw_p_value:.4f}, "
-                    f"holm_adj_p={adjusted_p_value:.4f}, m={comparison_family_size}, CV={eff_cv_pct:.2f}%). "
-                    + ("Verified baseline retained." if retained_baseline else "Candidate met correctness and Holm-Bonferroni-adjusted statistical acceptance criteria.")
+                    f"bonferroni_adj_p={adjusted_p_value:.4f}, m={comparison_family_size}, CV={eff_cv_pct:.2f}%). "
+                    + ("Verified baseline retained." if retained_baseline else "Candidate met correctness and Bonferroni-equivalent adjusted statistical acceptance criteria.")
                 ),
                 "multiple_comparison": {
-                    "method": "holm_bonferroni",
+                    "method": "bonferroni_equivalent_conservative",
+                    "helper": "holm_bonferroni_adjust",
+                    "family_scope": "final_generation_unique_valid_non_baseline",
                     "family_size": comparison_family_size,
                     "raw_p_value": raw_p_value,
                     "adjusted_p_value": adjusted_p_value,
