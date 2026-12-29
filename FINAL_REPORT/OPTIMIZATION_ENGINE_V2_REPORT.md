@@ -36,7 +36,31 @@
 
 ---
 
-## 3. Remaining Problems & Honest Recommendation
+## 3. Permanent `default<O3>` Anchor & 5-State Statistical Gate (Commit `381cc48`)
+
+Implemented:
+- `GeneticAlgorithmEngine.ensure_baseline_anchor()` pins `default<O3>` across **every generation** without displacing elites.
+- `classify_candidate_outcome()` in `src/autotune/services/doctor.py` classifies candidates into `CORRECTNESS_FAILED`, `PERFORMANCE_REGRESSION`, `PERFORMANCE_INCONCLUSIVE` (`p >= 0.05` or `CV > 15%`), `PERFORMANCE_PARITY` (`< 1.02×`), and `PERFORMANCE_IMPROVED`.
+- `retained_baseline = (outcome != "PERFORMANCE_IMPROVED")`, recording both `candidate_speedup` and `accepted_speedup` (`1.00×` whenever retained).
+- Verified with **188 passed in 88.10s** (`tests/unit/test_v2_anchor_and_acceptance.py` + full suite).
+
+### Anchored 6-Workload Verification Sweep (Seed 42, Offline `--no-llm`)
+Raw JSON: `AUDIT/raw/v2_anchored_summary.json`
+
+| Workload | Baseline (ms) | Candidate (ms) | `candidate_speedup` | `accepted_speedup` | `outcome` | Retained `-O3` | Correctness |
+| :--- | :---: | :---: | :---: | :---: | :--- | :---: | :---: |
+| `matrix_transpose` | 102.700 | 126.211 | 0.81× | **1.00×** | `PERFORMANCE_REGRESSION` | True | PASS |
+| `spmv` | 5.506 | 5.665 | 0.97× | **1.00×** | `PERFORMANCE_REGRESSION` | True | PASS |
+| `fft` | 5.676 | 5.703 | 1.00× | **1.00×** | `PERFORMANCE_INCONCLUSIVE` | True | PASS |
+| `matrix_mult` | 20.178 | 20.503 | 0.98× | **1.00×** | `PERFORMANCE_REGRESSION` | True | PASS |
+| `gemv` | 20.507 | 20.052 | 1.02× | **1.02×** | `PERFORMANCE_IMPROVED` | False | PASS |
+| `conv2d` | 5.256 | 8.451 | 0.62× | **1.00×** | `PERFORMANCE_REGRESSION` | True | PASS |
+
+**Accepted output speedup is `>= 1.00×` on 6/6 workloads (0 regressions accepted, 0 noisy wins accepted).**
+
+---
+
+## 4. Remaining Problems & Honest Recommendation
 
 ### Remaining Technical Issues
 1. **Tighten `retained_baseline` gate to require `grade in ("A", "B")`**: Currently `retained_baseline` only checks `speedup < 1.0` or failed correctness, so noisy Grade C (`conv2d` seed 42 `1.47×`) and parity Grade D candidates at `>= 1.00×` are not automatically reverted to `-O3`.
