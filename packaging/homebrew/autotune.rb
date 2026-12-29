@@ -1,8 +1,8 @@
 class Autotune < Formula
   desc "AI-guided compiler optimization and LLVM phase-ordering doctor for C/C++ workloads"
   homepage "https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor"
-  url "https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor/archive/refs/tags/v0.5.1.tar.gz"
-  sha256 "f5cff1bd548fb6b5599874526ae388e1a0fb00e2833dcd0b328cda929db5288d"
+  url "https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor/archive/refs/tags/v0.6.0.tar.gz"
+  sha256 "42804eb84742d5001263b1812509f34ca1265ecd1a8ff0cec240f83505b94e94"
   license "Apache-2.0"
   head "https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor.git", branch: "main"
 
