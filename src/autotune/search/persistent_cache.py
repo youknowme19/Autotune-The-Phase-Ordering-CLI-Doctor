@@ -15,7 +15,7 @@ import tempfile
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
-CACHE_SCHEMA_VERSION = 1
+CACHE_SCHEMA_VERSION = 2
 
 
 class CacheMetrics(BaseModel):

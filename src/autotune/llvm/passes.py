@@ -9,6 +9,11 @@ from typing import Dict, List, Optional, Set
 from pydantic import BaseModel, Field
 
 KNOWN_VALID_PASSES: Set[str] = {
+    "default<O1>",
+    "default<O2>",
+    "default<O3>",
+    "default<Os>",
+    "default<Oz>",
     "mem2reg",
     "gvn",
     "instcombine",
@@ -72,7 +77,16 @@ class CanonicalPassNormalizer:
 
     @staticmethod
     def canonicalize_pass_name(pass_name: str) -> str:
-        clean = pass_name.strip().lower()
+        raw = pass_name.strip()
+        clean = raw.lower()
+        if clean in ("default<o1>", "default<o2>", "default<o3>", "default<os>", "default<oz>"):
+            return {
+                "default<o1>": "default<O1>",
+                "default<o2>": "default<O2>",
+                "default<o3>": "default<O3>",
+                "default<os>": "default<Os>",
+                "default<oz>": "default<Oz>",
+            }[clean]
         return PASS_ALIASES.get(clean, clean)
 
     @classmethod

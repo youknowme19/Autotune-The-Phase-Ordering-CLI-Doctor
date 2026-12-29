@@ -195,9 +195,9 @@ class DoctorService:
         if correctness_strategy == "numeric":
             strat = NumericToleranceValidator()
 
-        # 5. Generate seed pass sequences
+        # 5. Generate seed pass sequences (baseline-aware default<O3> + AST-driven short pipelines)
         llm_client = get_llm_client(provider=provider, use_llm=use_llm, api_key=api_key, validator=compiler.validator)
-        seed_sequences = llm_client.generate_candidates(features, count=4)
+        seed_sequences = llm_client.generate_candidates(features, count=6)
 
         cache_mgr = PersistentCacheManager(enabled=True)
 
@@ -274,18 +274,22 @@ class DoctorService:
             cand_stability = StabilityAnalyzer.analyze(cand_samples)
             effective_cand_time_ns = cand_stability.median_time_ns if (cand_stability and cand_stability.median_time_ns > 0) else cand_time_ns
 
+            retained_baseline = (not correctness_pass) or (confirmed_speedup < 1.0)
+            accepted_seq = None if retained_baseline else (best.sequence if (best and best.is_valid) else None)
+            effective_winning_passes = [] if retained_baseline else winning_passes
+
             prescription = PrescriptionBuilder.build(
                 source_path=source,
                 output_binary="optimized_kernel.bin",
-                pass_sequence=best.sequence if (best and best.is_valid) else None,
+                pass_sequence=accepted_seq,
                 clang_path=doc_report.clang_path or "clang",
                 opt_path=doc_report.opt_path,
                 baseline_time_ns=base_time_ns,
-                candidate_time_ns=effective_cand_time_ns,
+                candidate_time_ns=base_time_ns if retained_baseline else effective_cand_time_ns,
                 evidence_grade=grade,
             )
             prescription.evidence_grade = grade
-            cls_str = getattr(prescription.classification, "value", str(prescription.classification))
+            cls_str = "BASELINE_RETAINED" if retained_baseline else getattr(prescription.classification, "value", str(prescription.classification))
 
             # 10. Assembly analysis if requested
             asm_metrics = None
@@ -318,6 +322,8 @@ class DoctorService:
                 "seed": seed,
                 "search_speedup": search_speedup,
                 "confirmed_speedup": confirmed_speedup,
+                "retained_baseline": retained_baseline,
+                "rejected_candidate_passes": winning_passes if retained_baseline else [],
                 "prescription": prescription.model_dump(),
                 "evidence_score": evidence_score.model_dump(),
                 "workload_profile": w_profile.model_dump(),
@@ -366,7 +372,8 @@ class DoctorService:
                     "samples_ms": [round(s / 1e6, 3) for s in base_samples],
                 },
                 "winner": {
-                    "pass_sequence": winning_passes,
+                    "pass_sequence": effective_winning_passes,
+                    "retained_baseline": retained_baseline,
                     "median_ms": evidence_score.candidate_median_ms,
                     "mean_ms": evidence_score.candidate_mean_ms,
                     "stddev_ms": evidence_score.candidate_stddev_ms,

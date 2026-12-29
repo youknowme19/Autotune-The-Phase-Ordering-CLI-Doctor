@@ -93,11 +93,23 @@ class SandboxExecutor:
                 text += f"\n[TRUNCATED: {stream_name} exceeded 10MB limit]"
             out_box.append(text)
 
+        def _write_stdin(pipe, payload: bytes) -> None:
+            try:
+                pipe.write(payload)
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                try:
+                    pipe.close()
+                except Exception:
+                    pass
+
         proc = None
         stdout_box: List[str] = []
         stderr_box: List[str] = []
         t_out: Optional[threading.Thread] = None
         t_err: Optional[threading.Thread] = None
+        t_in: Optional[threading.Thread] = None
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -116,17 +128,12 @@ class SandboxExecutor:
                 t_err.start()
 
                 if stdin_data is not None and proc.stdin is not None:
-                    try:
-                        proc.stdin.write(stdin_data.encode("utf-8"))
-                    except (BrokenPipeError, OSError):
-                        pass
-                    finally:
-                        try:
-                            proc.stdin.close()
-                        except Exception:
-                            pass
+                    t_in = threading.Thread(target=_write_stdin, args=(proc.stdin, stdin_data.encode("utf-8")), daemon=True)
+                    t_in.start()
 
                 proc.wait(timeout=timeout)
+                if t_in is not None:
+                    t_in.join(timeout=1.0)
                 t_out.join(timeout=2.0)
                 t_err.join(timeout=2.0)
 

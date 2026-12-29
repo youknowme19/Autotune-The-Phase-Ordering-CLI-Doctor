@@ -64,3 +64,41 @@ def test_missing_binary_fails_safely(tmp_path):
     assert res.success is False
     assert res.exit_code == -1
     assert "Binary not found" in (res.error_message or "")
+
+
+def test_large_stdin_child_never_reads_times_out_cleanly(tmp_path):
+    workload = tmp_path / "big_input.txt"
+    workload.write_text("X" * (2 * 1024 * 1024), encoding="utf-8")
+    script = _make_script(
+        tmp_path,
+        "ignore_stdin.py",
+        "import time\ntime.sleep(10)\n",
+    )
+    res = SandboxExecutor(default_timeout_seconds=0.5).execute(script, workload_path=str(workload))
+    assert res.success is False
+    assert res.timed_out is True
+
+
+def test_simultaneous_stdout_and_stderr_flood_no_deadlock(tmp_path):
+    script = _make_script(
+        tmp_path,
+        "both_flood.py",
+        "import sys\nchunk = b'B' * 65536\nfor _ in range(20):\n    sys.stdout.buffer.write(chunk)\n    sys.stderr.buffer.write(chunk)\nsys.stdout.buffer.flush()\nsys.stderr.buffer.flush()\n",
+    )
+    res = SandboxExecutor(default_timeout_seconds=10.0).execute(script)
+    assert res.success is True
+    assert len(res.stdout) == 20 * 65536
+    assert len(res.stderr) == 20 * 65536
+
+
+def test_early_child_exit_with_large_stdin(tmp_path):
+    workload = tmp_path / "big_input2.txt"
+    workload.write_text("Y" * (2 * 1024 * 1024), encoding="utf-8")
+    script = _make_script(
+        tmp_path,
+        "early_exit.py",
+        "print('done')\n",
+    )
+    res = SandboxExecutor(default_timeout_seconds=5.0).execute(script, workload_path=str(workload))
+    assert res.success is True
+    assert res.stdout.strip() == "done"

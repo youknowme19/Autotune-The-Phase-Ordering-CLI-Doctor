@@ -51,6 +51,22 @@ class HeuristicSeedClient(LLMClient):
         candidates: List[LLMPassPipelineCandidate] = []
         summary = features.summary
 
+        # 0. Baseline-aware anchor & post-O3/O2 refinement seeds (prevents regression below -O3)
+        candidates.append(
+            LLMPassPipelineCandidate(
+                name="Baseline O3 Anchor Pipeline",
+                rationale="Include LLVM default<O3> module pipeline as a non-regressing search floor.",
+                passes=["default<O3>"],
+            )
+        )
+        candidates.append(
+            LLMPassPipelineCandidate(
+                name="O3 Post-Vectorization Refinement",
+                rationale="Start from default<O3> and run targeted vectorization and instcombine cleanup.",
+                passes=["default<O3>", "loop-vectorize", "slp-vectorizer", "instcombine"],
+            )
+        )
+
         # 1. Loop-heavy sequence
         if summary.loop_count > 0:
             candidates.append(

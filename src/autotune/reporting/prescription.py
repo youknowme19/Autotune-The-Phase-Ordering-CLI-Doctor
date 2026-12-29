@@ -38,7 +38,7 @@ class PrescriptionBuilder:
 
         if passes_joined and opt_path:
             opt_cmd = f"{opt_path} -passes='{passes_joined}' input.ll -S -o output.ll"
-            clang_cmd = f"{clang_path} -O0 -Xclang -disable-O0-optnone -emit-llvm -S {source_path} -o - | {opt_path} -passes='{passes_joined}' -S -o - | {clang_path} -x ir - -o {output_binary}"
+            clang_cmd = f"{clang_path} -O0 -Xclang -disable-O0-optnone -emit-llvm -S {source_path} -o - | {opt_path} -passes='{passes_joined}' -S -o - | {clang_path} -O3 -Xclang -disable-llvm-optzns -x ir - -o {output_binary}"
         elif passes_joined:
             opt_cmd = None
             clang_cmd = f"{clang_path} -O2 -mllvm -passes='{passes_joined}' {source_path} -o {output_binary}"
