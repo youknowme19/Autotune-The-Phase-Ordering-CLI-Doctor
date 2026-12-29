@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
-## [Unreleased]
+## [0.6.0] - 2026-12-30 — Optimization Engine V2 & Statistical Validation
 
 ### Added (Optimization Engine V2)
 - **Backend `-O3` CodeGen Fix**: `CompilerDriver.emit_executable()` and `PrescriptionBuilder.build()` now invoke `-O3 -Xclang -disable-llvm-optzns`, enabling true `-O3` backend machine codegen without re-running Clang's middle-end IR pass pipeline. Bumped `CACHE_SCHEMA_VERSION` to `2` to invalidate stale `-O0`-codegen entries.

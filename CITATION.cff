@@ -7,7 +7,7 @@ authors:
 repository-code: "https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor"
 url: "https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor"
 license: Apache-2.0
-version: "0.5.1"
+version: "0.6.0"
 keywords:
   - llvm
   - compiler-optimization
