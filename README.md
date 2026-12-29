@@ -311,7 +311,7 @@ Every candidate is compiled, executed, and validated **before** it is eligible f
 - Built-in validators (`ExitCode`, `Stdout`, `ExactOutput`, `Checksum`, `NumericTolerance`) verify equivalence against the baseline output.
 - Generated reproduction commands use valid `opt -passes='function(...)'` and `clang -x ir -` pipelines (verified end-to-end by regression tests).
 
-**Honest Isolation Threat Model:** `SandboxExecutor` enforces **process-group isolation (`start_new_session=True`), wall-clock timeouts (`kill_process_group`), and a post-read 10 MB stream truncation cap**. It is **not** an OS-level security sandbox (no namespaces, cgroups, or seccomp). Do not run untrusted C/C++ code outside a disposable VM or hardened container. See [AUDIT/SECURITY_AUDIT.md](AUDIT/SECURITY_AUDIT.md) and [AUDIT/CORRECTNESS_VALIDATION.md](AUDIT/CORRECTNESS_VALIDATION.md).
+**Honest Isolation Threat Model:** `SandboxExecutor` enforces **process-group isolation (`start_new_session=True`), wall-clock timeouts (`kill_process_group`), and streaming bounded 10 MB stdout/stderr truncation**. It is **not** an OS-level security sandbox (no namespaces, cgroups, or seccomp). Do not run untrusted C/C++ code outside a disposable VM or hardened container. See [AUDIT/SECURITY_AUDIT.md](AUDIT/SECURITY_AUDIT.md) and [AUDIT/CORRECTNESS_VALIDATION.md](AUDIT/CORRECTNESS_VALIDATION.md).
 
 ---
 
@@ -363,9 +363,9 @@ pytest tests/unit/test_audit_regressions.py -v
 ```
 
 **Latest Verified Result (macOS ARM64, Python 3.11.15, Homebrew LLVM 22.1.8):**
-- **173 passed in 66.74s** (post-cleanup on branch `chore/repository-cleanup`).
+- **173 passed** across the full unit, regression, and integration suite (plus execution-hardening tests in [tests/unit/test_execution_hardening.py](tests/unit/test_execution_hardening.py)).
 - **43/43** `KNOWN_VALID_PASSES` accepted by installed `opt 22.1.8`.
-- **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `ruff` critical checks (`E9,F63,F7,F82`) and tests on Ubuntu and macOS across Python `3.11` and `3.12`.
+- **Engineering & LLVM Readiness Reports:** [FINAL_REPORT/FINAL_ENGINEERING_READINESS_REPORT.md](FINAL_REPORT/FINAL_ENGINEERING_READINESS_REPORT.md) · [FINAL_REPORT/LLVM_COMMUNITY_READINESS.md](FINAL_REPORT/LLVM_COMMUNITY_READINESS.md).
 
 ---
 
@@ -403,8 +403,8 @@ Good first contribution areas:
 
 ## Roadmap
 
-- **Completed:** LLVM 14–22 NPM driver, alias canonicalization (43/43 on LLVM 22.1.8), `--cflags` / `--compile-commands`, C++ stdlib linking, offline `--no-llm` mode, correctness gates, statistical confirmation, GHCR Dockerfile, `CITATION.cff`, audit fixes and regression suite, repository cleanup and documentation alignment (`chore/repository-cleanup`).
-- **Planned:** In-kernel timing parser (`__AUTOTUNE_TIME_NS__`) in `MacOSPerformanceRunner`, streaming pre-OOM stdout caps in `SandboxExecutor`, `BASELINE_FAILURE` explicit verdict, expanded `stress/orchestrator.py` failure classification.
+- **Completed:** LLVM 14–22 NPM driver, alias canonicalization (43/43 on LLVM 22.1.8), `--cflags` / `--compile-commands`, C++ stdlib linking, offline `--no-llm` mode, streaming bounded 10 MB stdout/stderr capture, correctness gates, statistical confirmation, GHCR Dockerfile, `CITATION.cff`, audit fixes and regression suite, repository cleanup and documentation alignment.
+- **Planned:** In-kernel timing parser (`__AUTOTUNE_TIME_NS__`) in `MacOSPerformanceRunner`, POSIX `setrlimit` bounds in `SandboxExecutor`, `BASELINE_FAILURE` explicit verdict, expanded `stress/orchestrator.py` failure classification.
 - **Research Opportunities:** Controlled LLM-vs-heuristic multi-seed ablations, cross-architecture Linux `x86_64` benchmarks, optimization-remarks root-cause attribution, multi-TU LTO bitcode tuning.
 
 ---

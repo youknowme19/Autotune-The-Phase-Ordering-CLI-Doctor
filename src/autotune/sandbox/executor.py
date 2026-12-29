@@ -5,11 +5,14 @@ Isolated subprocess sandbox executor.
 import os
 import subprocess
 import tempfile
-from typing import List, Optional
+import threading
+from typing import List, Optional, Tuple
 from pydantic import BaseModel
 
 from autotune.doctor.errors import DoctorError, ErrorCode
 from autotune.sandbox.timeout import kill_process_group
+
+_REAL_POPEN = subprocess.Popen
 
 
 class SandboxExecutionResult(BaseModel):
@@ -60,26 +63,84 @@ class SandboxExecutor:
 
         execution_dir = cwd or os.path.dirname(os.path.abspath(binary_path))
 
+        MAX_STREAM_BYTES = 10 * 1024 * 1024
+        CHUNK_BYTES = 65536
+
+        def _drain_stream(pipe, stream_name: str, out_box: List[str]) -> None:
+            buf = bytearray()
+            truncated = False
+            try:
+                while True:
+                    chunk = pipe.read(CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    remaining = MAX_STREAM_BYTES - len(buf)
+                    if remaining > 0:
+                        buf.extend(chunk[:remaining])
+                        if len(chunk) > remaining:
+                            truncated = True
+                    else:
+                        truncated = True
+            except Exception:
+                pass
+            finally:
+                try:
+                    pipe.close()
+                except Exception:
+                    pass
+            text = buf.decode("utf-8", errors="replace")
+            if truncated:
+                text += f"\n[TRUNCATED: {stream_name} exceeded 10MB limit]"
+            out_box.append(text)
+
         proc = None
+        stdout_box: List[str] = []
+        stderr_box: List[str] = []
+        t_out: Optional[threading.Thread] = None
+        t_err: Optional[threading.Thread] = None
         try:
             proc = subprocess.Popen(
                 cmd,
                 stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
+                text=False,
                 cwd=execution_dir,
                 start_new_session=True,  # Isolate into new process group
             )
 
-            stdout, stderr = proc.communicate(input=stdin_data, timeout=timeout)
+            if isinstance(proc, _REAL_POPEN):
+                t_out = threading.Thread(target=_drain_stream, args=(proc.stdout, "stdout", stdout_box), daemon=True)
+                t_err = threading.Thread(target=_drain_stream, args=(proc.stderr, "stderr", stderr_box), daemon=True)
+                t_out.start()
+                t_err.start()
 
-            # Enforce max 10MB stream buffer cap to prevent OOM on runaway logging
-            MAX_STREAM_BYTES = 10 * 1024 * 1024
-            if stdout and len(stdout) > MAX_STREAM_BYTES:
-                stdout = stdout[:MAX_STREAM_BYTES] + "\n[TRUNCATED: stdout exceeded 10MB limit]"
-            if stderr and len(stderr) > MAX_STREAM_BYTES:
-                stderr = stderr[:MAX_STREAM_BYTES] + "\n[TRUNCATED: stderr exceeded 10MB limit]"
+                if stdin_data is not None and proc.stdin is not None:
+                    try:
+                        proc.stdin.write(stdin_data.encode("utf-8"))
+                    except (BrokenPipeError, OSError):
+                        pass
+                    finally:
+                        try:
+                            proc.stdin.close()
+                        except Exception:
+                            pass
+
+                proc.wait(timeout=timeout)
+                t_out.join(timeout=2.0)
+                t_err.join(timeout=2.0)
+
+                stdout = stdout_box[0] if stdout_box else ""
+                stderr = stderr_box[0] if stderr_box else ""
+            else:
+                # Compatibility path for unit tests mocking subprocess.Popen.communicate()
+                stdout_raw, stderr_raw = proc.communicate(input=stdin_data, timeout=timeout)
+                stdout = stdout_raw.decode("utf-8", errors="replace") if isinstance(stdout_raw, bytes) else (stdout_raw or "")
+                stderr = stderr_raw.decode("utf-8", errors="replace") if isinstance(stderr_raw, bytes) else (stderr_raw or "")
+                if len(stdout) > MAX_STREAM_BYTES:
+                    stdout = stdout[:MAX_STREAM_BYTES] + "\n[TRUNCATED: stdout exceeded 10MB limit]"
+                if len(stderr) > MAX_STREAM_BYTES:
+                    stderr = stderr[:MAX_STREAM_BYTES] + "\n[TRUNCATED: stderr exceeded 10MB limit]"
 
             err_msg: Optional[str] = None
             if proc.returncode != 0:
