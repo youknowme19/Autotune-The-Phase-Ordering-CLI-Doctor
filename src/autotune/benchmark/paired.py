@@ -92,14 +92,37 @@ def _regularized_incomplete_beta(a: float, b: float, x: float) -> float:
     return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
 
 
+def holm_bonferroni_adjust(p_values: List[float]) -> List[float]:
+    """Apply step-down Holm-Bonferroni multiple-comparison adjustment.
+
+    Preserves input ordering, enforces monotonicity across sorted ranks,
+    and clamps adjusted p-values to [0.0, 1.0].
+    """
+    m = len(p_values)
+    if m == 0:
+        return []
+    indexed = sorted(enumerate(p_values), key=lambda pair: (1.0 if math.isnan(pair[1]) else pair[1]))
+    adjusted = [1.0] * m
+    running_max = 0.0
+    for rank, (orig_idx, raw_p) in enumerate(indexed):
+        if math.isnan(raw_p) or math.isinf(raw_p):
+            adj = 1.0
+        else:
+            clamped = max(0.0, min(1.0, float(raw_p)))
+            adj = min(1.0, clamped * (m - rank))
+        running_max = max(running_max, adj)
+        adjusted[orig_idx] = running_max
+    return adjusted
+
+
 def student_t_two_sided_p_value(t_stat: float, df: int) -> float:
     """Exact two-sided p-value from Student's t distribution with `df` degrees of freedom."""
-    if df <= 0:
+    if df <= 0 or math.isnan(t_stat):
         return 1.0
     if math.isinf(t_stat):
         return 0.0
     x = df / (df + t_stat * t_stat)
-    return _regularized_incomplete_beta(df / 2.0, 0.5, x)
+    return max(0.0, min(1.0, _regularized_incomplete_beta(df / 2.0, 0.5, x)))
 
 
 class PairedBenchmarkResult(BaseModel):
@@ -144,6 +167,16 @@ def compute_paired_stats(
 
     if n == 0:
         return PairedBenchmarkResult(power_source=ps, warmup_runs=warmup_runs, warnings=warnings)
+
+    if any((not math.isfinite(x) or x < 0) for x in b_ns + c_ns):
+        warnings.append("Invalid non-finite or negative timing observation detected; result marked inconclusive.")
+        return PairedBenchmarkResult(
+            power_source=ps,
+            warmup_runs=warmup_runs,
+            pairs=0,
+            paired_p_value=1.0,
+            warnings=warnings,
+        )
 
     b_ms = [x / 1e6 for x in b_ns]
     c_ms = [x / 1e6 for x in c_ns]

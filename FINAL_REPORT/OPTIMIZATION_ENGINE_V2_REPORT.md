@@ -103,7 +103,22 @@ Raw JSON: `AUDIT/raw/v2_integrated_summary.json`
 
 ---
 
-## 6. Remaining Problems & Honest Recommendation
+## 6. Statistical Audit, Holm–Bonferroni & Raw Paired Observation Analysis
+
+### Statistical Validation (`tests/unit/test_statistical_audit.py` — 10/10 Passed)
+- Exact Student's *t* two-sided `p`-value verified against reference critical values (`df ∈ {1, 4, 5, 10, 20, 30}`, error `< 5e-4`).
+- Added step-down **`holm_bonferroni_adjust(p_values)`** in `src/autotune/benchmark/paired.py` (order-preserving, monotonic, `[0.0, 1.0]`-clamped, NaN/inf-safe).
+- Added non-finite/negative observation guards in `compute_paired_stats()` so `NaN`, `inf`, negative, zero-variance, or empty inputs can never produce false wins.
+- **Full test suite (`pytest -q`)**: **206 passed in 77.04s** (0 failures, 0 regressions).
+
+### Root-Cause Inspection of Raw Paired Observations (All 6 Runs on `BATTERY` Power)
+- **`gemv` (`CV = 29.88%`)**: Candidate samples `[41.787, 20.472, 19.845, 20.603, 20.634, 20.203, 20.514, 20.881, 20.567, 20.416]` — 9/10 runs clustered tightly around `20.4 ms` with a single **~2.0× outlier (`41.787 ms`)**.
+- **`conv2d` (`CV = 37.58%`)**: Both baseline (`[11.341, 5.953, 5.734, 5.902, 5.618, 6.059, 5.388, 5.371, 5.438, 5.203]`) and candidate (`[11.347, 11.629, 5.685, 11.168, 6.199, 5.691, 5.356, 5.620, 5.648, 5.443]`) exhibited **bimodal `~5.5 ms` vs. `~11.3 ms` (~2.0×) jumps** — consistent with Apple Silicon battery-power DVFS / P-core vs. E-core scheduling rather than compiler code-generation differences.
+- **Disclosure**: Because all runs occurred on **`BATTERY`** power, these results are **not** controlled AC-power measurements.
+
+---
+
+## 7. Remaining Problems & Honest Recommendation
 
 ### Remaining Technical Issues
 1. **Tighten `retained_baseline` gate to require `grade in ("A", "B")`**: Currently `retained_baseline` only checks `speedup < 1.0` or failed correctness, so noisy Grade C (`conv2d` seed 42 `1.47×`) and parity Grade D candidates at `>= 1.00×` are not automatically reverted to `-O3`.
