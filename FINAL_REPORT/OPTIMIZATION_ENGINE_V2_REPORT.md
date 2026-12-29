@@ -118,7 +118,26 @@ Raw JSON: `AUDIT/raw/v2_integrated_summary.json`
 
 ---
 
-## 7. Remaining Problems & Honest Recommendation
+## 7. Holm–Bonferroni Integration & Power-Source Status
+
+- **Statistical correction wired live**: `DoctorService.run()` now counts the unique valid non-baseline candidate pipelines in the search family (`comparison_family_size`), calls `holm_bonferroni_adjust()`, preserves both `raw_p_value` and `adjusted_p_value` inside `report["multiple_comparison"]`, and passes **`adjusted_p_value`** into `classify_candidate_outcome()`.
+- **A/B/B/A interleaving verified**: `tests/unit/test_v2_holm_and_interleaving.py` mocks `SandboxExecutor.execute` and proves the exact call order `["BASE", "CAND", "BASE", "CAND", "CAND", "BASE"]` (warmups excluded from stats) and proves a candidate with `raw_p = 0.02` is **rejected** (`PERFORMANCE_INCONCLUSIVE`) after Holm–Bonferroni adjustment (`m = 5 → adj_p = 0.10`).
+- **Power-source status**: Host reported **`Now drawing from 'Battery Power'`** via `pmset -g batt`. No controlled AC-power benchmark is claimed; bimodal timing variance in `gemv` and `conv2d` is noted as consistent with battery/scheduling noise rather than proven DVFS throttling.
+- **Exact command for a controlled AC-power rerun** (once plugged in):
+  ```bash
+  for w in matrix_transpose spmv fft matrix_mult gemv conv2d; do
+    extra=""
+    [ -f "examples/$w/input.txt" ] && extra="-w examples/$w/input.txt"
+    .venv/bin/autotune doctor "examples/$w/kernel.c" $extra \
+      --baseline -O3 --no-llm --population 8 --generations 4 --seed 42 \
+      --output-json "AUDIT/raw/v2_ac/${w}_seed42.json" --ci
+  done
+  ```
+- **Full test suite (`pytest -q`)**: **208 passed in 73.72s** (0 failures, 0 regressions).
+
+---
+
+## 8. Remaining Problems & Honest Recommendation
 
 ### Remaining Technical Issues
 1. **Tighten `retained_baseline` gate to require `grade in ("A", "B")`**: Currently `retained_baseline` only checks `speedup < 1.0` or failed correctness, so noisy Grade C (`conv2d` seed 42 `1.47×`) and parity Grade D candidates at `>= 1.00×` are not automatically reverted to `-O3`.

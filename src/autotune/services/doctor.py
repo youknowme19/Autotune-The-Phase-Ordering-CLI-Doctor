@@ -18,7 +18,7 @@ from autotune import __version__ as AUTOTUNE_VERSION
 from autotune.analysis import FeatureExtractor
 from autotune.analysis.profile import WorkloadProfiler, WorkloadProfile
 from autotune.benchmark import get_performance_runner
-from autotune.benchmark.paired import run_interleaved_paired_benchmark
+from autotune.benchmark.paired import holm_bonferroni_adjust, run_interleaved_paired_benchmark
 from autotune.benchmark.correctness import ExitCodeAndStdoutStderrValidator, NumericToleranceValidator
 from autotune.benchmark.stability import StabilityAnalyzer
 from autotune.config import CredentialStore
@@ -320,12 +320,23 @@ class DoctorService:
             cand_stability = StabilityAnalyzer.analyze(cand_samples)
             effective_cand_time_ns = cand_stability.median_time_ns if (cand_stability and cand_stability.median_time_ns > 0) else cand_time_ns
 
-            eff_p_value = paired_result.paired_p_value if (paired_result and paired_result.pairs >= 2) else evidence_score.p_value
+            raw_p_value = paired_result.paired_p_value if (paired_result and paired_result.pairs >= 2) else evidence_score.p_value
             eff_cv_pct = paired_result.candidate_cv_pct if (paired_result and paired_result.pairs >= 2) else evidence_score.candidate_cv_pct
+
+            # Count unique valid non-baseline candidate pipelines in the search family for Holm-Bonferroni adjustment
+            family_hashes = {
+                engine.get_sequence_hash(ind.sequence)
+                for ind in (pop.individuals if pop and getattr(pop, "individuals", None) else [])
+                if ind.is_valid and ind.sequence.passes != ["default<O3>"]
+            }
+            comparison_family_size = max(1, len(family_hashes))
+            family_p_values = [raw_p_value] + [1.0] * (comparison_family_size - 1)
+            adjusted_p_value = holm_bonferroni_adjust(family_p_values)[0]
+
             outcome = classify_candidate_outcome(
                 correctness_pass=correctness_pass,
                 confirmed_speedup=confirmed_speedup,
-                p_value=eff_p_value,
+                p_value=adjusted_p_value,
                 candidate_cv_pct=eff_cv_pct,
             )
             retained_baseline = outcome != "PERFORMANCE_IMPROVED"
@@ -386,9 +397,16 @@ class DoctorService:
                 "paired_confirmation": paired_result.model_dump() if paired_result else None,
                 "decision_explanation": (
                     f"Outcome={outcome}; accepted_speedup={accepted_speedup:.2f}x "
-                    f"(candidate_speedup={confirmed_speedup:.2f}x, p={eff_p_value:.4f}, CV={eff_cv_pct:.2f}%). "
-                    + ("Verified baseline retained." if retained_baseline else "Candidate met correctness and statistical acceptance criteria.")
+                    f"(candidate_speedup={confirmed_speedup:.2f}x, raw_p={raw_p_value:.4f}, "
+                    f"holm_adj_p={adjusted_p_value:.4f}, m={comparison_family_size}, CV={eff_cv_pct:.2f}%). "
+                    + ("Verified baseline retained." if retained_baseline else "Candidate met correctness and Holm-Bonferroni-adjusted statistical acceptance criteria.")
                 ),
+                "multiple_comparison": {
+                    "method": "holm_bonferroni",
+                    "family_size": comparison_family_size,
+                    "raw_p_value": raw_p_value,
+                    "adjusted_p_value": adjusted_p_value,
+                },
                 "prescription": prescription.model_dump(),
                 "evidence_score": evidence_score.model_dump(),
                 "workload_profile": w_profile.model_dump(),
