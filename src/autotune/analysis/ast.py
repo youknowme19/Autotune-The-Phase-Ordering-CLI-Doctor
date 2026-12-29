@@ -92,7 +92,7 @@ class SourceAnalyzer:
                 if current_depth > max_depth:
                     max_depth = current_depth
 
-            elif kind == "FunctionDecl" and node.get("isReferenced", False) or node.get("name") == "main":
+            elif kind == "FunctionDecl" and (node.get("isReferenced", False) or node.get("name") == "main"):
                 function_count += 1
 
             elif kind == "CallExpr":

@@ -1,0 +1,27 @@
+# Initial Repository Inventory
+
+- **Repository**: `youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor`
+- **Audited Commit**: `cc4056d002e4ea1e78d6c0f7d9b7bf0d5db8b8c6` (`main`, tag `v0.5.1`)
+- **Package Name**: `autotune-doctor` (`pyproject.toml`, `flit_core` build backend)
+- **License**: Apache-2.0
+- **Python Source Modules (`src/autotune/`)**:
+  - `cli.py` (30 Typer commands)
+  - `config.py` (Pydantic config + OS keyring `CredentialStore`)
+  - `analysis/`: `ast.py`, `features.py`, `profile.py`
+  - `benchmark/`: `correctness.py`, `experiment.py`, `harness.py`, `linux.py`, `macos.py`, `models.py`, `runner.py`, `stability.py`
+  - `doctor/`: `checks.py`, `errors.py`
+  - `environment/`: `fingerprint.py`
+  - `knowledge/`: `store.py` (SQLite)
+  - `llm/`: `client.py`, `prompts.py`, `schema.py`
+  - `llvm/`: `compile_commands.py`, `compiler.py`, `passes.py`, `pipeline.py`, `registry.py`, `taxonomy.py`
+  - `pipeline/`: `run.py`
+  - `reporting/`: `evidence.py`, `explain.py`, `html.py`, `manifest.py`, `prescription.py`, `report.py`
+  - `sandbox/`: `executor.py`, `isolation.py`, `timeout.py`
+  - `search/`: `bandit.py`, `cache.py`, `checkpoint.py`, `fitness.py`, `genetic.py`, `individual.py`, `multifidelity.py`, `mutation.py`, `persistent_cache.py`, `population.py`, `seeds.py`, `selection.py`, `state.py`, `strategy.py`
+  - `services/`: `apply.py`, `compare.py`, `doctor.py`, `explain.py`, `export.py`, `guard.py`, `history.py`, `inspect.py`, `optimize.py`, `profile.py`, `report.py`, `reproduce.py`, `validate.py`
+  - `stress/`: `models.py`, `orchestrator.py`
+  - `ui/`: `terminal.py`
+- **Tests**: 49 test files (4 integration + 45 unit)
+- **Examples**: 15 example directories (`branch`, `conv2d`, `fft`, `gemv`, `loop`, `matrix`, `matrix_mult`, `matrix_transpose`, `memory`, `nbody`, `sha256`, `simple_loop`, `spmv`, `vector`, `vector_sum`)
+- **CI/CD Workflows**: `ci.yml`, `docker.yml`, `publish.yml`, `binaries.yml`
+- **Packaging**: `pyproject.toml`, `Dockerfile`, `.dockerignore`, `packaging/homebrew/autotune.rb`, `action.yml`, `CITATION.cff`

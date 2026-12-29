@@ -4,9 +4,12 @@ LLM Client abstractions, provider clients (OpenAI, Anthropic, Gemini, Heuristic)
 
 from abc import ABC, abstractmethod
 import json
+import logging
 import os
 import urllib.request
 from typing import List, Optional
+
+logger = logging.getLogger(__name__)
 from autotune.analysis.features import CompactCodeFeatures
 from autotune.llvm.passes import PassSequence, PassValidator
 from autotune.llm.prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE
@@ -132,7 +135,8 @@ class OpenAIClient(LLMClient):
                 content = data["choices"][0]["message"]["content"]
                 parsed = LLMPipelineResponseSchema.model_validate_json(content)
                 return self.filter_and_validate_candidates(parsed.candidates[:count])
-        except Exception:
+        except Exception as exc:
+            logger.warning("OpenAI candidate generation failed (%s); falling back to offline heuristics.", type(exc).__name__)
             return HeuristicSeedClient(validator=self.validator).generate_candidates(features, count)
 
 
@@ -171,7 +175,8 @@ class AnthropicClient(LLMClient):
                 text = data["content"][0]["text"]
                 parsed = LLMPipelineResponseSchema.model_validate_json(text)
                 return self.filter_and_validate_candidates(parsed.candidates[:count])
-        except Exception:
+        except Exception as exc:
+            logger.warning("Anthropic candidate generation failed (%s); falling back to offline heuristics.", type(exc).__name__)
             return HeuristicSeedClient(validator=self.validator).generate_candidates(features, count)
 
 
@@ -189,7 +194,7 @@ class GeminiClient(LLMClient):
 
         try:
             prompt = f"{SYSTEM_PROMPT}\n\n" + USER_PROMPT_TEMPLATE.format(compact_json_features=features.to_compact_json(), count=count)
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
             payload = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"responseMimeType": "application/json"},
@@ -197,14 +202,18 @@ class GeminiClient(LLMClient):
             req = urllib.request.Request(
                 url,
                 data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self.api_key,
+                },
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 text = data["candidates"][0]["content"]["parts"][0]["text"]
                 parsed = LLMPipelineResponseSchema.model_validate_json(text)
                 return self.filter_and_validate_candidates(parsed.candidates[:count])
-        except Exception:
+        except Exception as exc:
+            logger.warning("Gemini candidate generation failed (%s); falling back to offline heuristics.", type(exc).__name__)
             return HeuristicSeedClient(validator=self.validator).generate_candidates(features, count)
 
 

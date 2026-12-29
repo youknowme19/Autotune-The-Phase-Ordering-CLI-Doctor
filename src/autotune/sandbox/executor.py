@@ -104,9 +104,13 @@ class SandboxExecutor:
 
             peak_mem = None
             try:
+                import platform
                 import resource
                 rusage = resource.getrusage(resource.RUSAGE_CHILDREN)
-                peak_mem = int(rusage.ru_maxrss // 1024) if hasattr(rusage, "ru_maxrss") else None
+                if hasattr(rusage, "ru_maxrss"):
+                    # macOS reports ru_maxrss in bytes; Linux reports it in kilobytes.
+                    # Note: RUSAGE_CHILDREN is cumulative high-water mark across child processes.
+                    peak_mem = int(rusage.ru_maxrss // 1024) if platform.system() == "Darwin" else int(rusage.ru_maxrss)
             except Exception:
                 pass
 

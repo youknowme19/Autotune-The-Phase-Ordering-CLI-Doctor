@@ -108,12 +108,17 @@ def run_single_kernel_stress(
         b_ms = round(base_time / 1e6, 3)
         speedup = round(base_time / max(best.fitness, 1.0), 2)
 
-        # Calculate Welch's t-test p-value
-        b_samples = base_bench.metrics.samples_ns if (base_bench and base_bench.metrics) else [base_time]
-        p_val = calculate_p_value(b_samples, [best.fitness] * len(b_samples))
+        # Calculate Welch's t-test p-value using real observed samples only.
+        # Do NOT fabricate constant synthetic sample lists for the candidate.
+        b_samples = base_bench.metrics.samples_ns if (base_bench and base_bench.metrics) else []
+        c_samples = getattr(best, "raw_samples_ns", None) or getattr(best, "samples_ns", None) or []
+        if len(b_samples) >= 2 and len(c_samples) >= 2:
+            p_val = calculate_p_value(b_samples, c_samples)
+        else:
+            p_val = 1.0  # Inconclusive without independent candidate sample distribution
 
         category = FailureCategory.PARITY
-        if p_val < 0.05:
+        if len(b_samples) >= 2 and len(c_samples) >= 2 and p_val < 0.05:
             if speedup > 1.0:
                 category = FailureCategory.SUCCESSFUL_SPEEDUP
             elif speedup < 1.0:

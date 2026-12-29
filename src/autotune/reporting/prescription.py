@@ -34,11 +34,11 @@ class PrescriptionBuilder:
         evidence_grade: Optional[str] = None,
     ) -> CompilerPrescription:
         safe_seq = pass_sequence if (pass_sequence is not None and isinstance(pass_sequence, PassSequence)) else PassSequence(passes=[])
-        passes_joined = ",".join(safe_seq.passes) if safe_seq.passes else ""
-        
+        passes_joined = safe_seq.to_opt_string() if safe_seq.passes else ""
+
         if passes_joined and opt_path:
             opt_cmd = f"{opt_path} -passes='{passes_joined}' input.ll -S -o output.ll"
-            clang_cmd = f"{clang_path} -O0 -Xclang -disable-O0-optnone -emit-llvm -S {source_path} -o - | {opt_path} -passes='{passes_joined}' -S -o - | {clang_path} -x assembler - -o {output_binary}"
+            clang_cmd = f"{clang_path} -O0 -Xclang -disable-O0-optnone -emit-llvm -S {source_path} -o - | {opt_path} -passes='{passes_joined}' -S -o - | {clang_path} -x ir - -o {output_binary}"
         elif passes_joined:
             opt_cmd = None
             clang_cmd = f"{clang_path} -O2 -mllvm -passes='{passes_joined}' {source_path} -o {output_binary}"

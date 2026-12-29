@@ -105,10 +105,12 @@ class LLVMPassRegistry:
         Constructs valid New Pass Manager pipeline string by adapting loop/module passes appropriately.
         e.g. ['inline', 'mem2reg', 'licm', 'gvn'] -> 'inline,function(mem2reg,loop-mssa(licm),gvn)'
         """
+        from autotune.llvm.passes import CanonicalPassNormalizer
+
         if not sequence.passes:
             return "default<O2>"
 
-        valid_seq = self.validate_sequence(sequence)
+        valid_seq = self.validate_sequence(CanonicalPassNormalizer.canonicalize_sequence(sequence))
         parts: List[str] = []
         fn_passes: List[str] = []
 
