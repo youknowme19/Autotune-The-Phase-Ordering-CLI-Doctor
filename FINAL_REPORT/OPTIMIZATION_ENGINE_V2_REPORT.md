@@ -142,7 +142,7 @@ Raw JSON: `AUDIT/raw/v2_integrated_summary.json`
 - **Exact multiple-comparison correction**: Calling `holm_bonferroni_adjust([raw_p_value] + [1.0] * (m - 1))[0]` is mathematically equivalent to a **conservative Bonferroni adjustment** (`min(1.0, raw_p_value * m)`) for the single confirmed winner, not a full observed-data Holm step-down across all individual candidate p-values. `family_size` counts unique valid non-baseline candidates in the final generation (`family_scope = "final_generation_unique_valid_non_baseline"`). Metadata in `DoctorService` now labels this accurately as `bonferroni_equivalent_conservative`.
 - **Exact benchmark schedule**: Warmups execute `BASE, CAND` (`warmup_runs` times, excluded from stats), followed by alternating **`AB / BA` pairs** (`i=0: BASE,CAND; i=1: CAND,BASE`, forming `A-B-B-A` across every consecutive 2-pair block).
 - **Selection bias**: Confirmation runs fresh interleaved measurements on `base_bin` and `cand_bin` **after** `engine.evolve()` completes, so confirmation p-values do not reuse GA screening timings (though choosing the winner itself motivates the conservative Bonferroni-equivalent multiplier).
-- **LLVM Discourse draft**: Saved at [docs/llvm-discourse-show-and-tell.md](docs/llvm-discourse-show-and-tell.md).
+- **LLVM Discourse draft**: Saved at [docs/llvm-discourse-show-and-tell.md](../docs/llvm-discourse-show-and-tell.md).
 
 ---
 
