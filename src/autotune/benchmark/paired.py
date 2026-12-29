@@ -39,6 +39,69 @@ def detect_power_source() -> str:
     return "UNKNOWN"
 
 
+def _betacf(a: float, b: float, x: float) -> float:
+    """Continued fraction for regularized incomplete beta I_x(a, b) (Lentz's algorithm)."""
+    max_iter = 200
+    eps = 3.0e-12
+    fpmin = 1.0e-30
+    qab = a + b
+    qap = a + 1.0
+    qam = a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < fpmin:
+        d = fpmin
+    d = 1.0 / d
+    h = d
+    for m in range(1, max_iter + 1):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < eps:
+            break
+    return h
+
+
+def _regularized_incomplete_beta(a: float, b: float, x: float) -> float:
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    bt = math.exp(
+        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log(1.0 - x)
+    )
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
+def student_t_two_sided_p_value(t_stat: float, df: int) -> float:
+    """Exact two-sided p-value from Student's t distribution with `df` degrees of freedom."""
+    if df <= 0:
+        return 1.0
+    if math.isinf(t_stat):
+        return 0.0
+    x = df / (df + t_stat * t_stat)
+    return _regularized_incomplete_beta(df / 2.0, 0.5, x)
+
+
 class PairedBenchmarkResult(BaseModel):
     baseline_samples_ns: List[int] = Field(default_factory=list)
     candidate_samples_ns: List[int] = Field(default_factory=list)
@@ -52,6 +115,7 @@ class PairedBenchmarkResult(BaseModel):
     candidate_cv_pct: float = 0.0
     paired_speedup: float = 1.0
     paired_mean_diff_ms: float = 0.0
+    paired_median_diff_ms: float = 0.0
     paired_t_stat: float = 0.0
     paired_p_value: float = 1.0
     diff_ci95_ms: List[float] = Field(default_factory=list)
@@ -95,12 +159,15 @@ def compute_paired_stats(
     c_cv = (c_std / c_mean * 100.0) if c_mean > 0 else 0.0
 
     d_mean = statistics.mean(diffs)
+    d_median = statistics.median(diffs)
     d_std = statistics.stdev(diffs) if n > 1 else 0.0
     se = (d_std / math.sqrt(n)) if (n > 1 and d_std > 0) else 0.0
     t_stat = (d_mean / se) if se > 0 else 0.0
-    # Normal approximation for two-sided p-value (exact for large n; documented explicitly)
-    p_val = math.erfc(abs(t_stat) / math.sqrt(2.0)) if se > 0 else (1.0 if d_mean == 0 else 0.0)
-    margin = 1.96 * se if se > 0 else 0.0
+    p_val = student_t_two_sided_p_value(t_stat, n - 1) if se > 0 else (1.0 if d_mean == 0 else 0.0)
+    # 95% Student-t critical value (small-sample safe for n >= 2)
+    t_crit_table = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228}
+    t_crit = t_crit_table.get(n - 1, 2.093 if n <= 20 else 1.96)
+    margin = t_crit * se if se > 0 else 0.0
 
     if b_cv > 15.0 or c_cv > 15.0:
         warnings.append("High timing dispersion (CV > 15%); result should be treated as inconclusive.")
@@ -118,6 +185,7 @@ def compute_paired_stats(
         candidate_cv_pct=round(c_cv, 2),
         paired_speedup=round((b_med / c_med), 3) if c_med > 0 else 1.0,
         paired_mean_diff_ms=round(d_mean, 3),
+        paired_median_diff_ms=round(d_median, 3),
         paired_t_stat=round(t_stat, 3),
         paired_p_value=round(p_val, 6),
         diff_ci95_ms=[round(d_mean - margin, 3), round(d_mean + margin, 3)],
@@ -127,7 +195,8 @@ def compute_paired_stats(
         methodology={
             "schedule": "interleaved_abba",
             "dvfs_controlled": False,
-            "p_value_method": "paired_two_sided_normal_approx",
+            "p_value_method": "paired_two_sided_student_t",
+            "degrees_of_freedom": max(0, n - 1),
             "subprocess_spawn_overhead_included": True,
         },
         warnings=warnings,

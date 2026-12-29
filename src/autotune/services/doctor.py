@@ -18,14 +18,17 @@ from autotune import __version__ as AUTOTUNE_VERSION
 from autotune.analysis import FeatureExtractor
 from autotune.analysis.profile import WorkloadProfiler, WorkloadProfile
 from autotune.benchmark import get_performance_runner
+from autotune.benchmark.paired import run_interleaved_paired_benchmark
 from autotune.benchmark.correctness import ExitCodeAndStdoutStderrValidator, NumericToleranceValidator
 from autotune.benchmark.stability import StabilityAnalyzer
 from autotune.config import CredentialStore
 from autotune.doctor.checks import run_doctor_checks, DoctorReport
 from autotune.llm import get_llm_client
+from autotune.llm.client import HeuristicSeedClient
 from autotune.llvm.compile_commands import extract_flags_from_compile_commands
 from autotune.llvm.compiler import CompilerDriver, AssemblyMetrics
 from autotune.llvm.passes import PassSequence
+from autotune.llvm.remarks import collect_optimization_remarks
 from autotune.reporting.evidence import EvidenceEvaluator, EvidenceScore, EvidenceGrade
 from autotune.reporting.explain import PipelineInspector
 from autotune.reporting.html import HTMLReportGenerator
@@ -217,9 +220,21 @@ class DoctorService:
         if correctness_strategy == "numeric":
             strat = NumericToleranceValidator()
 
-        # 5. Generate seed pass sequences (baseline-aware default<O3> + AST-driven short pipelines)
+        # 5. Collect LLVM optimization remarks (offline) and generate seed pass sequences
+        remarks_summary = None
+        if doc_report.clang_path:
+            remarks_summary = collect_optimization_remarks(
+                doc_report.clang_path,
+                source,
+                opt_level=baseline_opt,
+                extra_flags=resolved_flags or None,
+            )
+
         llm_client = get_llm_client(provider=provider, use_llm=use_llm, api_key=api_key, validator=compiler.validator)
-        seed_sequences = llm_client.generate_candidates(features, count=6)
+        if isinstance(llm_client, HeuristicSeedClient):
+            seed_sequences = llm_client.generate_candidates(features, count=8, remarks_summary=remarks_summary)
+        else:
+            seed_sequences = llm_client.generate_candidates(features, count=6)
 
         cache_mgr = PersistentCacheManager(enabled=True)
 
@@ -271,13 +286,22 @@ class DoctorService:
             cand_samples = [int(cand_time_ns)]
             correctness_pass = True
             cand_bin = os.path.join(tmpdir, "candidate.bin")
+            paired_result = None
 
             if best and best.is_valid and best.raw_time_ns:
                 cand_comp = compiler.compile_candidate(source, best.sequence, cand_bin)
                 if cand_comp.success:
-                    cand_bench = runner.run_benchmark(cand_bin, workload_path=workload, repetitions=confirm_runs, warmup_runs=3)
-                    if cand_bench.metrics and cand_bench.metrics.samples_ns:
-                        cand_samples = cand_bench.metrics.samples_ns
+                    paired_result = run_interleaved_paired_benchmark(
+                        base_bin,
+                        cand_bin,
+                        workload_path=workload,
+                        binary_args=[args] if args else None,
+                        pairs=confirm_runs,
+                        warmup_runs=3,
+                    )
+                    if paired_result.baseline_samples_ns and paired_result.candidate_samples_ns:
+                        base_samples = paired_result.baseline_samples_ns
+                        cand_samples = paired_result.candidate_samples_ns
                     correctness_pass = best.correctness_success
                 else:
                     correctness_pass = False
@@ -296,11 +320,13 @@ class DoctorService:
             cand_stability = StabilityAnalyzer.analyze(cand_samples)
             effective_cand_time_ns = cand_stability.median_time_ns if (cand_stability and cand_stability.median_time_ns > 0) else cand_time_ns
 
+            eff_p_value = paired_result.paired_p_value if (paired_result and paired_result.pairs >= 2) else evidence_score.p_value
+            eff_cv_pct = paired_result.candidate_cv_pct if (paired_result and paired_result.pairs >= 2) else evidence_score.candidate_cv_pct
             outcome = classify_candidate_outcome(
                 correctness_pass=correctness_pass,
                 confirmed_speedup=confirmed_speedup,
-                p_value=evidence_score.p_value,
-                candidate_cv_pct=evidence_score.candidate_cv_pct,
+                p_value=eff_p_value,
+                candidate_cv_pct=eff_cv_pct,
             )
             retained_baseline = outcome != "PERFORMANCE_IMPROVED"
             accepted_speedup = confirmed_speedup if not retained_baseline else 1.0
@@ -356,6 +382,13 @@ class DoctorService:
                 "outcome": outcome,
                 "retained_baseline": retained_baseline,
                 "rejected_candidate_passes": winning_passes if retained_baseline else [],
+                "optimization_remarks": remarks_summary.model_dump() if remarks_summary else None,
+                "paired_confirmation": paired_result.model_dump() if paired_result else None,
+                "decision_explanation": (
+                    f"Outcome={outcome}; accepted_speedup={accepted_speedup:.2f}x "
+                    f"(candidate_speedup={confirmed_speedup:.2f}x, p={eff_p_value:.4f}, CV={eff_cv_pct:.2f}%). "
+                    + ("Verified baseline retained." if retained_baseline else "Candidate met correctness and statistical acceptance criteria.")
+                ),
                 "prescription": prescription.model_dump(),
                 "evidence_score": evidence_score.model_dump(),
                 "workload_profile": w_profile.model_dump(),

@@ -79,7 +79,31 @@ Raw JSON: `AUDIT/raw/v2_anchored_summary.json`
 
 ---
 
-## 5. Remaining Problems & Honest Recommendation
+## 5. End-to-End Integrated CLI Verification (Remarks + Exact Student's *t* Paired Confirmation)
+
+Wired live into `DoctorService.run()`:
+- `collect_optimization_remarks()` → `HeuristicSeedClient.generate_candidates(..., remarks_summary=...)` (vectorization, GVN/LICM, and register-pressure targeted seeds; offline `--no-llm` compatible).
+- `run_interleaved_paired_benchmark()` with exact two-sided **Student's *t*** `p`-value (zero-dependency regularized incomplete beta) and small-sample `t`-critical 95% CI on paired differences.
+- Plain-English `decision_explanation`, `optimization_remarks`, and `paired_confirmation` emitted in report JSON.
+- Full test suite: **196 passed in 87.71s** (0 failures, 0 regressions).
+
+### Integrated 6-Workload Real CLI Results (Seed 42, Offline `--no-llm`, Apple M4 / Homebrew LLVM 22.1.8)
+Raw JSON: `AUDIT/raw/v2_integrated_summary.json`
+
+| Workload | Baseline (`-O3`) | Candidate | `cand_spd` | `acc_spd` | Student's *t* `p` | 95% Diff CI (ms) | `CV%` | Outcome | Correctness |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: |
+| `matrix_transpose` | 129.570 ms | 130.670 ms | 0.99× | **1.00×** | 0.2761 | `[-9.435, 3.040]` | 4.53% | `PERFORMANCE_REGRESSION` | PASS |
+| `spmv` | 5.863 ms | 5.914 ms | 0.99× | **1.00×** | 0.7976 | `[-0.249, 0.315]` | 6.33% | `PERFORMANCE_REGRESSION` | PASS |
+| `fft` | 5.908 ms | 5.853 ms | 1.01× | **1.00×** | 0.8171 | `[-0.285, 0.231]` | 4.70% | `PERFORMANCE_INCONCLUSIVE` | PASS |
+| `matrix_mult` | 20.775 ms | 20.716 ms | 1.00× | **1.00×** | 0.9786 | `[-0.641, 0.656]` | 2.58% | `PERFORMANCE_INCONCLUSIVE` | PASS |
+| `gemv` | 20.675 ms | 20.540 ms | 1.01× | **1.00×** | 0.3459 | `[-7.125, 2.773]` | 29.88% | `PERFORMANCE_INCONCLUSIVE` | PASS |
+| `conv2d` | 5.676 ms | 5.688 ms | 1.00× | **1.00×** | 0.1365 | `[-2.808, 0.452]` | 37.58% | `PERFORMANCE_INCONCLUSIVE` | PASS |
+
+**Result**: Every candidate is within **`0.99×–1.01×`** of `clang -O3` (completely eliminating the earlier `0.09×–0.50×` catastrophic regressions!), **6/6** passed correctness, **0 false wins accepted**, and **0 regressions accepted** (`accepted_speedup = 1.00×` across all 6 workloads).
+
+---
+
+## 6. Remaining Problems & Honest Recommendation
 
 ### Remaining Technical Issues
 1. **Tighten `retained_baseline` gate to require `grade in ("A", "B")`**: Currently `retained_baseline` only checks `speedup < 1.0` or failed correctness, so noisy Grade C (`conv2d` seed 42 `1.47×`) and parity Grade D candidates at `>= 1.00×` are not automatically reverted to `-O3`.

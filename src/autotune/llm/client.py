@@ -46,7 +46,10 @@ class HeuristicSeedClient(LLMClient):
     """Zero-API offline heuristic seed generator deriving pass sequences from AST code features."""
 
     def generate_candidates(
-        self, features: CompactCodeFeatures, count: int = 4
+        self,
+        features: CompactCodeFeatures,
+        count: int = 4,
+        remarks_summary: Optional[object] = None,
     ) -> List[PassSequence]:
         candidates: List[LLMPassPipelineCandidate] = []
         summary = features.summary
@@ -66,6 +69,34 @@ class HeuristicSeedClient(LLMClient):
                 passes=["default<O3>", "loop-vectorize", "slp-vectorizer", "instcombine"],
             )
         )
+
+        # 0b. Remarks-guided offline seeds when LLVM optimization remarks are available
+        if remarks_summary is not None and getattr(remarks_summary, "success", False):
+            top_missed = getattr(remarks_summary, "top_missed_passes", {}) or {}
+            if getattr(remarks_summary, "missed_vectorization_count", 0) > 0:
+                candidates.append(
+                    LLMPassPipelineCandidate(
+                        name="Remarks-Guided Vectorization Refinement",
+                        rationale="Targeted post-O3 vectorization cleanup triggered by missed vectorization remarks.",
+                        passes=["default<O3>", "sroa", "loop-vectorize", "slp-vectorizer", "vector-combine", "instcombine"],
+                    )
+                )
+            if "gvn" in top_missed or "licm" in top_missed:
+                candidates.append(
+                    LLMPassPipelineCandidate(
+                        name="Remarks-Guided GVN/LICM Refinement",
+                        rationale="Redundancy and loop-invariant cleanup triggered by missed GVN/LICM remarks.",
+                        passes=["default<O3>", "sroa", "early-cse", "gvn", "licm", "dce"],
+                    )
+                )
+            if "regalloc" in top_missed:
+                candidates.append(
+                    LLMPassPipelineCandidate(
+                        name="Remarks-Guided Register-Pressure Relief",
+                        rationale="Size/register-pressure-conscious pipeline triggered by missed regalloc remarks.",
+                        passes=["default<Os>", "gvn", "simplifycfg", "dce"],
+                    )
+                )
 
         # 1. Loop-heavy sequence
         if summary.loop_count > 0:
