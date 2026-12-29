@@ -81,6 +81,28 @@ class DoctorResult(BaseModel):
     warnings: List[str] = Field(default_factory=list)
 
 
+def classify_candidate_outcome(
+    *,
+    correctness_pass: bool,
+    confirmed_speedup: float,
+    p_value: float,
+    candidate_cv_pct: float,
+    min_improvement_ratio: float = 1.02,
+    alpha: float = 0.05,
+    max_cv_pct: float = 15.0,
+) -> str:
+    """Classify candidate outcome using correctness and statistical evidence (not grade labels alone)."""
+    if not correctness_pass:
+        return "CORRECTNESS_FAILED"
+    if confirmed_speedup < 1.0:
+        return "PERFORMANCE_REGRESSION"
+    if p_value >= alpha or candidate_cv_pct > max_cv_pct:
+        return "PERFORMANCE_INCONCLUSIVE"
+    if confirmed_speedup < min_improvement_ratio:
+        return "PERFORMANCE_PARITY"
+    return "PERFORMANCE_IMPROVED"
+
+
 class DoctorService:
     """Flagship compiler optimization doctor workflow."""
 
@@ -274,7 +296,14 @@ class DoctorService:
             cand_stability = StabilityAnalyzer.analyze(cand_samples)
             effective_cand_time_ns = cand_stability.median_time_ns if (cand_stability and cand_stability.median_time_ns > 0) else cand_time_ns
 
-            retained_baseline = (not correctness_pass) or (confirmed_speedup < 1.0)
+            outcome = classify_candidate_outcome(
+                correctness_pass=correctness_pass,
+                confirmed_speedup=confirmed_speedup,
+                p_value=evidence_score.p_value,
+                candidate_cv_pct=evidence_score.candidate_cv_pct,
+            )
+            retained_baseline = outcome != "PERFORMANCE_IMPROVED"
+            accepted_speedup = confirmed_speedup if not retained_baseline else 1.0
             accepted_seq = None if retained_baseline else (best.sequence if (best and best.is_valid) else None)
             effective_winning_passes = [] if retained_baseline else winning_passes
 
@@ -289,7 +318,7 @@ class DoctorService:
                 evidence_grade=grade,
             )
             prescription.evidence_grade = grade
-            cls_str = "BASELINE_RETAINED" if retained_baseline else getattr(prescription.classification, "value", str(prescription.classification))
+            cls_str = outcome if retained_baseline else getattr(prescription.classification, "value", str(prescription.classification))
 
             # 10. Assembly analysis if requested
             asm_metrics = None
@@ -322,6 +351,9 @@ class DoctorService:
                 "seed": seed,
                 "search_speedup": search_speedup,
                 "confirmed_speedup": confirmed_speedup,
+                "candidate_speedup": confirmed_speedup,
+                "accepted_speedup": accepted_speedup,
+                "outcome": outcome,
                 "retained_baseline": retained_baseline,
                 "rejected_candidate_passes": winning_passes if retained_baseline else [],
                 "prescription": prescription.model_dump(),
