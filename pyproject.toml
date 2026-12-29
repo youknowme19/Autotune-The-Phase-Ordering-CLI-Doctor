@@ -8,7 +8,7 @@ version = "0.5.1"
 description = "AI-guided compiler optimization and LLVM phase-ordering doctor for C/C++ workloads"
 readme = "README.md"
 authors = [
-    { name = "Autotune Contributors", email = "engineering@autotune.dev" }
+    { name = "Autotune Contributors" }
 ]
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"

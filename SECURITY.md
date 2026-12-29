@@ -2,40 +2,45 @@
 
 ## Supported Versions
 
-We actively support security updates for the following versions:
+Security updates are provided on a best-effort basis for the latest release line:
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.3.x   | :white_check_mark: |
-| < 0.3.0 | :x:                |
+| Version | Supported |
+| ------- | --------- |
+| `0.5.x` | Yes       |
+| `< 0.5.0` | No      |
 
 ---
 
-## Security Invariants in Autotune
+## Security & Execution Boundaries
 
-Autotune is designed with strict security invariants for enterprise and research compiler environments:
+1. **Credential Storage & Logging**
+   - Optional LLM API keys are read from environment variables or stored via the OS keyring (`keyring`: macOS Keychain / Linux SecretService).
+   - `GeminiClient` transmits its API key via the `x-goog-api-key` HTTP header rather than the URL query string.
+   - LLM provider fallback warnings log only the exception class name, never API keys or request URLs.
+   - When `--no-llm` is passed, `HeuristicSeedClient` runs purely locally with zero network calls (verified with `socket.socket.connect` blocked).
+2. **Process Execution Limits (Not a Security Sandbox)**
+   - `SandboxExecutor` runs candidate binaries via `subprocess.Popen(..., start_new_session=True)` with wall-clock timeout termination (`kill_process_group`) and a **post-read 10 MB stdout/stderr truncation cap**.
+   - It does **not** enforce OS-level sandboxing (no Linux namespaces, cgroups, seccomp, chroot, or `RLIMIT_AS` memory limits).
+   - Do **not** compile or execute untrusted C/C++ code directly on a host machine. Use a disposable VM or hardened container (e.g., Docker with `--network=none`, `--memory`, and `--cpus` limits).
+3. **Subprocess Invocation**
+   - Compiler and runner commands are passed as argument lists without `shell=True`.
+4. **Non-Destructive Workflows**
+   - `autotune doctor` and `autotune apply` write artifacts to separate output directories and do not overwrite original source files.
 
-1. **Zero Secret Leakage**:
-   - LLM API keys configured via `autotune config keyring` or environment variables are stored in the operating system's native secret storage (`Keychain` on macOS, `SecretService` on Linux).
-   - Secret keys are stripped and filtered from all standard output, console panels, JSON reports, HTML artifacts, and generated build scripts.
-2. **Process Sandboxing**:
-   - Candidate executions are run under strict time limits (`--timeout`) and resource constraints to prevent denial-of-service or infinite loops caused by pathological pass combinations.
-3. **Non-Destructive Workflows**:
-   - `autotune apply` and `autotune doctor` generate artifacts into dedicated directories (`.autotune/artifacts/` or specified directories) and **never overwrite or modify original user source files**.
+See [AUDIT/SECURITY_AUDIT.md](AUDIT/SECURITY_AUDIT.md) for full audit findings and remaining hardening items.
 
 ---
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in Autotune, please do **NOT** open a public GitHub issue.
+Please do **not** open a public GitHub issue for security vulnerabilities.
 
-Instead, please send a report to:
-`security@autotune.dev`
+Instead, report privately through **GitHub Security Advisories**:
+https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor/security/advisories/new
 
 Please include:
-* Description of the vulnerability.
-* Steps or minimal code snippet to reproduce.
-* Potential impact.
-* Suggested fix (if known).
+- Description of the vulnerability and affected component/version.
+- Minimal reproduction steps or proof-of-concept.
+- Potential impact and suggested remediation (if known).
 
-You will receive an acknowledgment within 48 hours, followed by regular updates until a patch is released.
+Reports are reviewed on a best-effort basis by the project maintainer.

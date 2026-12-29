@@ -5,6 +5,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Executable Reproducible Commands (`F-01`)**: Fixed `PrescriptionBuilder.build()` to emit `opt -passes='function(...)'` and `clang -x ir -` instead of `-x assembler -` and raw pass names.
+- **Statistical Integrity in `bench-suite` (`F-02`)**: Removed synthetic constant candidate samples `[best.fitness] * len(b_samples)` from Welch's *t*-test calculation in `stress/orchestrator.py`.
+- **LLVM 22 NPM Pass Alias Canonicalization (`F-03`)**: Canonicalized `slp-vectorize` and `loweratomic` inside `LLVMPassRegistry.construct_npm_pipeline_string()` (43/43 `KNOWN_VALID_PASSES` verified on Homebrew LLVM 22.1.8).
+- **Honest Sandbox Capability Reporting (`F-04`)**: Removed inaccurate Linux `has_cgroups=True` / `has_namespaces=True` flags in `sandbox/isolation.py`.
+- **Cross-Platform RSS Units (`F-05`)**: Corrected macOS bytes vs. Linux KB handling for `ru_maxrss` in `sandbox/executor.py`.
+- **LLM Security & Observability (`F-06`)**: Moved Gemini API key from URL query string to `x-goog-api-key` header and added sanitized fallback warning logs.
+- **AST Operator Precedence (`F-07`)**: Fixed `FunctionDecl` check in `analysis/ast.py`.
+
+### Changed
+- Added `AUDIT/`, `RESEARCH/`, and `FINAL_REPORT/` engineering, benchmark, security, and literature review artifacts.
+- Removed superseded duplicate root docs (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RESEARCH_READINESS.md`) and updated `.gitignore` / `Makefile` clean targets.
+- Rewrote `README.md` to technical LLVM-community documentation standards.
+
+### Security
+- Updated `SECURITY.md` supported versions (`0.5.x`), honest execution-isolation boundaries, and private reporting via GitHub Security Advisories.
+
+---
+
+## [0.5.1] - 2026-12-06 — Real-World C/C++ Support & Distribution Release
+
+### Added
+- **Custom `--cflags` Support**: Added `--cflags` to `autotune doctor` with compile/link flag splitting (`CompilerDriver.split_compile_and_link_flags()`) and cache-key inclusion.
+- **CMake / Meson / Bear `compile_commands.json` Integration**: Added `--compile-commands` flag extraction in `autotune/llvm/compile_commands.py`.
+- **Zero-Setup Docker & GHCR Workflow**: Added `Dockerfile`, `.dockerignore`, and `.github/workflows/docker.yml`.
+- **Academic & Packaging Metadata**: Added `CITATION.cff`, `[project.urls]` and `keywords` in `pyproject.toml`, `docs/demo.tape`, and `docs/launch-kit.md`.
+
+### Fixed
+- **C++ Standard Library Linking**: Fixed `CompilerDriver.emit_executable()` to route C++ linking through `clang++` when `source_path` is provided.
+- **CI Critical Linting**: Enforced `ruff check src/ tests/ --select E9,F63,F7,F82` in `.github/workflows/ci.yml`.
+
+---
+
 ## [0.5.0] - 2026-09-03 — Compiler Intelligence & Integration Release
 
 ### Added

@@ -300,7 +300,7 @@ All binaries produced the exact identical output checksum: `Matrix Transpose Che
 | `clang -O3` | 70.943 | 71.064 | 1.662 | 1.00× |
 | `seed42_npm` (`-x ir -`) | **54.791** | **55.398** | 2.400 | **1.295×** |
 
-These measurements are specific to this strided `matrix_transpose` kernel, compiler version, and Apple M4 hardware. They are **not** a universal guarantee that custom pass pipelines will outperform `-O3` on arbitrary workloads.
+These measurements are specific to this strided `matrix_transpose` kernel, compiler version, and Apple M4 hardware. They are **not** a universal guarantee that custom pass pipelines will outperform `-O3` on arbitrary workloads. Note that `MacOSPerformanceRunner` wraps full `subprocess.Popen` execution, so timing includes subprocess spawn overhead (small relative to this `55–78 ms` kernel, larger for `<10 ms` workloads).
 
 ---
 
@@ -403,8 +403,7 @@ Good first contribution areas:
 
 ## Roadmap
 
-- **Completed:** LLVM 14–22 NPM driver, alias canonicalization (43/43 on LLVM 22.1.8), `--cflags` / `--compile-commands`, C++ stdlib linking, offline `--no-llm` mode, correctness gates, statistical confirmation, GHCR Dockerfile, `CITATION.cff`, audit fixes and regression suite.
-- **In Progress:** Repository cleanup and documentation alignment (`chore/repository-cleanup`).
+- **Completed:** LLVM 14–22 NPM driver, alias canonicalization (43/43 on LLVM 22.1.8), `--cflags` / `--compile-commands`, C++ stdlib linking, offline `--no-llm` mode, correctness gates, statistical confirmation, GHCR Dockerfile, `CITATION.cff`, audit fixes and regression suite, repository cleanup and documentation alignment (`chore/repository-cleanup`).
 - **Planned:** In-kernel timing parser (`__AUTOTUNE_TIME_NS__`) in `MacOSPerformanceRunner`, streaming pre-OOM stdout caps in `SandboxExecutor`, `BASELINE_FAILURE` explicit verdict, expanded `stress/orchestrator.py` failure classification.
 - **Research Opportunities:** Controlled LLM-vs-heuristic multi-seed ablations, cross-architecture Linux `x86_64` benchmarks, optimization-remarks root-cause attribution, multi-TU LTO bitcode tuning.
 
