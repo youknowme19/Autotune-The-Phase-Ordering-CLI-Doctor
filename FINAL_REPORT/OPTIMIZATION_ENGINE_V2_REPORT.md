@@ -60,7 +60,26 @@ Raw JSON: `AUDIT/raw/v2_anchored_summary.json`
 
 ---
 
-## 4. Remaining Problems & Honest Recommendation
+## 4. Controlled Interleaved Paired Benchmarking & LLVM 22 Optimization Remarks
+
+### New Modules Added
+- `src/autotune/benchmark/paired.py`: `detect_power_source()` (macOS `pmset` / Linux `/sys/class/power_supply`), `run_interleaved_paired_benchmark()` (interleaved A/B/B/A schedule), and `compute_paired_stats()` (paired differences, `t`-statistic, two-sided normal-approx `p`-value, 95% CI, CV%, and explicit `dvfs_controlled=False` methodology flag).
+- `src/autotune/llvm/remarks.py`: dependency-free LLVM YAML optimization remarks collector (`collect_optimization_remarks()`, `parse_remarks_yaml()`) using `-fsave-optimization-record=yaml`.
+
+### Real LLVM 22.1.8 `-O3` Optimization Remarks (`gemv`, `conv2d`, `matrix_transpose`)
+
+| Workload | Total | Passed | Missed | Analysis | Missed Vec | Top Missed Passes | Top Passed Passes |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
+| `gemv` | 71 | 10 | 27 | 34 | 0 | `gvn: 14`, `regalloc: 11`, `inline: 2` | `loop-vectorize: 4`, `licm: 3`, `inline: 2`, `loop-idiom: 1` |
+| `conv2d` | 115 | 29 | 47 | 39 | 6 | `gvn: 18`, `regalloc: 13`, `licm: 8`, `slp-vectorizer: 6`, `inline: 2` | `licm: 12`, `gvn: 7`, `loop-unroll: 4`, `loop-vectorize: 4`, `inline: 2` |
+| `matrix_transpose` | 60 | 15 | 15 | 30 | 0 | `regalloc: 7`, `gvn: 6`, `inline: 2` | `licm: 8`, `loop-vectorize: 3`, `loop-idiom: 2`, `inline: 1`, `gvn: 1` |
+
+- **Diagnostic insight**: `gemv` and `matrix_transpose` already vectorize cleanly under `-O3`; their top missed remarks are **`gvn` (aliasing/redundancy)** and **`regalloc` pressure**, whereas `conv2d` has **`6` missed SLP vectorization remarks** plus `gvn`/`licm`/`regalloc` bottlenecks.
+- **Full test suite (`pytest -q`)**: **192 passed in 87.02s** (0 failures, 0 regressions).
+
+---
+
+## 5. Remaining Problems & Honest Recommendation
 
 ### Remaining Technical Issues
 1. **Tighten `retained_baseline` gate to require `grade in ("A", "B")`**: Currently `retained_baseline` only checks `speedup < 1.0` or failed correctness, so noisy Grade C (`conv2d` seed 42 `1.47×`) and parity Grade D candidates at `>= 1.00×` are not automatically reverted to `-O3`.
