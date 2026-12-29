@@ -1,353 +1,428 @@
-<div align="center">
+# Autotune Doctor
 
-<img src="docs/images/cover.svg" alt="Autotune — The LLVM Phase-Ordering Doctor" width="100%" />
-
-<br/>
+**AI-Guided Compiler Phase-Ordering Optimization for C/C++ Workloads**
 
 [![CI/CD Pipeline](https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor/actions/workflows/ci.yml)
-[![PyPI Package](https://img.shields.io/badge/PyPI-autotune--doctor-blue.svg?logo=pypi&logoColor=white)](https://pypi.org/project/autotune-doctor/)
-[![Python Version](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
-[![LLVM Version](https://img.shields.io/badge/LLVM-14%20--%2022%20NPM-orange.svg?logo=llvm&logoColor=white)](https://llvm.org/)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20(ARM64%20%26%20x86__64)-lightgrey.svg)](docs/benchmarking.md)
-[![Evidence Grade](https://img.shields.io/badge/Statistical%20Proof-Grade%20A%20(p%20%3C%200.001)-brightgreen.svg)](docs/scientific-validation.md)
+[![PyPI Package](https://img.shields.io/badge/PyPI-autotune--doctor-blue.svg)](https://pypi.org/project/autotune-doctor/)
+[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB.svg)](pyproject.toml)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-<p align="center">
-  <b>A production-grade, AI-guided compiler optimization and diagnostics system that systematically searches, validates, and mathematically proves workload-specific LLVM pass pipelines to outperform standard <code>-O3</code>.</b>
-</p>
+An open-source, independently developed CLI tool that explores workload-specific **LLVM New Pass Manager** (`opt -passes=...`) optimization pipelines using program structure analysis, optional LLM-assisted candidate seeding, evolutionary search, correctness-gated execution, and multi-sample benchmarking.
 
-[Quick Start](#-quick-start) •
-[Empirical Benchmarks](#-empirical-proof-benchmarks) •
-[Why Autotune?](#-why-autotune-vs-status-quo) •
-[Architecture](#-system-workflow-architecture) •
-[CLI Reference](#-cli-command-reference) •
-[CI/CD Integration](#-continuous-integration-guard-gate) •
-[Documentation](docs/)
+> **Project Status:** Autotune Doctor is an independent open-source project. It is not affiliated with or endorsed by the LLVM Project.
 
-</div>
+[Overview](#project-overview) · [Architecture](#architecture) · [Installation](#installation) · [Quick Start](#quick-start) · [CLI Reference](#cli-reference) · [Benchmarks](#benchmarks-and-experimental-results) · [Correctness & Safety](#correctness-and-execution-isolation) · [Offline Mode](#offline-mode) · [Limitations](#limitations) · [Contributing](#contributing)
 
 ---
 
-## ⚡ Executive Summary
+## Problem Statement
 
-Compilers like Clang and GCC use fixed, general-purpose pass pipelines (such as `-O3` or `-O2`). While these standard pipelines perform acceptably across millions of disparate software projects, **they are fundamentally suboptimal for any specific compute-intensive workload**. Because compiler optimizations are interdependent and non-commutative—a phenomenon known in computer science as the *Phase-Ordering Problem*—applying Pass A before Pass B can either unlock massive SIMD vectorization or permanently destroy vectorization opportunities.
+Modern compilers apply optimization passes in fixed, general-purpose pipelines (`-O1`, `-O2`, `-O3`, `-Os`). Because compiler passes interact and are **not commutative**—known as the *phase-ordering problem*—the same set of passes applied in a different order can produce materially different machine code.
 
-**Autotune transforms compiler optimization from manual guesswork into a reproducible, developer-usable science:**
+For example:
 
-1. **Analyzes Workload AST**: Extracts loop nesting, memory-to-compute ratios, branch density, and floating-point intensity without modifying source code.
-2. **Flexible Baseline Benchmarking**: Benchmarks against configurable baselines (`-O0`, `-O1`, `-O2`, `-O3`, or `-Os`) using nanosecond-precision monotonic hardware timers.
-3. **Genetic Phase-Ordering Search**: Evolves custom sequences of LLVM New Pass Manager (NPM) transformations tailored to your exact silicon microarchitecture (Apple Silicon NEON, AMD Zen, Intel AVX-512).
-4. **Strict Pluggable Validation**: Bitwise, numerical delta, and checksum execution guards guarantee that optimized binaries produce 100% correct outputs.
-5. **Rigorous Statistical Proof**: Re-evaluates winners with Welch’s t-test, Mann-Whitney U rank-sum tests, Cohen's $d$ effect sizes, and Coefficient of Variation (`CV%`) noise gates.
-6. **Production Artifact Generation**: Emits transformed IR (`.optimized.ll`), assembly (`.s`), native binaries (`.bin`), CMake snippets, Makefiles, and standalone Shell compilation scripts.
+```text
+Pipeline A:  loop-unroll -> licm -> sroa
+Pipeline B:  sroa -> loop-rotate -> licm -> loop-unroll
+```
 
-> [!IMPORTANT]
-> **Zero Data Fabrication Policy**: All speedups and benchmarks reported by Autotune are derived from **real empirical execution** on physical silicon. The language model is never the final authority—hypotheses must survive execution verification, multi-sample confirmation, and statistical significance testing ($p < 0.05$).
+Running `sroa` and `loop-rotate` before `licm` can expose loop-invariant values and simplify loop structure before unrolling. A single static `-O3` pipeline performs well on average, but it cannot be optimal for every loop nest, stride pattern, and microarchitecture.
 
----
-
-## 📊 Empirical Proof Benchmarks
-
-The following table presents real, un-fabricated benchmark results measured across curated workloads on Apple Silicon (ARM64) and Linux (x86_64) using LLVM New Pass Manager. Every result is backed by independent multi-sample re-benchmarking, bitwise correctness checks, and Welch's t-test statistical validation:
-
-| Workload Kernel | Problem Domain | Baseline Config | Baseline Time | Autotune Time | Confirmed Speedup | Evidence Grade | Primary Compiler Mechanics |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **2D Convolution** (`conv2d`) | Computer Vision / Image Filtering | `-O0` | 68.90 ms | **5.08 ms** | <span style="color:#10b981; font-weight:bold">13.56× Gain</span> | **Grade A** | SROA + Loop Rotate + LICM + Vectorize + Unroll |
-| **PolyBench GEMM** (`gemm`) | Linear Algebra Matrix Multiplication | `-O0` | 227.26 ms | **18.07 ms** | <span style="color:#10b981; font-weight:bold">12.58× Gain</span> | **Grade A** | SLP Vectorizer + Early-CSE + GVN + Loop Vectorize |
-| **PolyBench BiCG** (`bicg`) | BiConjugate Gradient Linear Solver | `-O0` | 15.32 ms | **3.21 ms** | <span style="color:#10b981; font-weight:bold">4.77× Gain</span> | **Grade A** | Kernel Loop Pipelining + Interleaved Vectorization |
-| **N-Body Gravity** (`nbody`) | Astrophysics Particle Simulation | `-O0` | 41.91 ms | **10.33 ms** | <span style="color:#10b981; font-weight:bold">4.06× Gain</span> | **Grade A** | SROA + Pairwise Force SIMD + Reassociation |
-| **Dense Matrix Mult** (`matrix_mult`)| Scientific Computing / HPC | `-O0` | 46.70 ms | **12.60 ms** | <span style="color:#10b981; font-weight:bold">3.71× Gain</span> | **Grade A** | Loop Flattening + LICM + Invariant Hoisting |
-| **Matrix Transpose** (`matrix_transpose`) | Cache Locality / Strided Memory | **`-O3`** | 38.48 ms | **28.64 ms** | <span style="color:#38bdf8; font-weight:bold">1.34× Gain (+30.2%)</span> | **Grade A** | Stride Restructuring over `-O3` + Memory SSA LICM |
-
-*All runs evaluated with $N=10$ confirmation repetitions, 3 warmup iterations, CV noise $< 5.0\%$, and $p < 0.0001$.*
+Autotune Doctor **does not replace Clang or LLVM**. It uses your installed `clang`/`clang++` and `opt` binaries to compile, transform, validate, and benchmark candidate pass sequences for a specific workload.
 
 ---
 
-## 🥊 Why Autotune vs. Status Quo?
+## Project Overview
 
-| Feature | Standard `clang -O3` | OpenTuner / GCC Plugins | CompilerGym | **Autotune Doctor** |
-| :--- | :---: | :---: | :---: | :---: |
-| **Workload-Tailored Passes** | ❌ Fixed Pipeline | ⚠️ Heuristic Only | ⚠️ Research Only | **✅ Fully Automated GA + AI** |
-| **LLVM NPM Support** | ✅ Built-in | ❌ Legacy Pass Manager | ❌ Deprecated Pass Mgr | **✅ Full Modern NPM (LLVM 14-22)** |
-| **Configurable Baselines** | ❌ None | ❌ Ad-hoc | ❌ `-O3` Only | **✅ `-O0`, `-O1`, `-O2`, `-O3`, `-Os`** |
-| **Statistical Proof Engine** | ❌ None | ❌ Mean/Median Only | ❌ Reward Score Only | **✅ Welch $t$-test, Mann-Whitney, Cohen $d$** |
-| **Bitwise Output Verification** | ❌ None | ⚠️ Exit Code Only | ❌ Emulated | **✅ Exact, Numeric, Checksum, Script** |
-| **Production Build Export** | ❌ CLI Flags Only | ❌ Manual Shell Script | ❌ Python Object Only | **✅ CMake, Makefile, Shell, C Header** |
-| **Zero-Knowledge Security** | N/A | ❌ Plaintext configs | ❌ N/A | **✅ Native OS Keyring Isolation** |
-| **CI Regression Gate** | ❌ None | ❌ Custom Scripting | ❌ N/A | **✅ Native `autotune guard` with exit codes** |
+Autotune Doctor orchestrates the following pipeline:
+
+1. **Source & Workload Ingestion** — Accepts a C/C++ source file, optional stdin workload (`-w`), argv (`--args`), custom flags (`--cflags`), or a `compile_commands.json` database (`--compile-commands`).
+2. **AST & Structural Feature Extraction** — Parses source code via `clang -Xclang -ast-dump=json` (with regex fallback) to extract loop counts, nesting depth, array/pointer accesses, and arithmetic/bitwise operation counts.
+3. **Candidate Seeding** — Generates initial pipelines via either **offline AST-driven heuristics** (`--no-llm`, default when no API key is configured) or **optional LLM providers** (`openai`, `anthropic`, `gemini`).
+4. **Evolutionary Search** — Runs a genetic algorithm (`GeneticAlgorithmEngine`) over validated LLVM New Pass Manager passes with mutation, crossover, elitism, and persistent SQLite/file caching.
+5. **LLVM Pipeline Construction** — Canonicalizes pass aliases and nests function/loop/module passes into valid `opt -passes=...` syntax via `LLVMPassRegistry`.
+6. **Isolated Compilation & Execution** — Compiles via `clang`/`clang++ -> opt -> clang/clang++` (routing C++ links through `clang++`) and runs binaries under process-group timeouts.
+7. **Correctness Verification** — Rejects crashes, timeouts, and output mismatches before any candidate enters ranking.
+8. **Benchmarking & Ranking** — Measures warmup + repeated execution samples, performs confirmation runs, and evaluates statistical significance (Welch's *t*-test, Mann–Whitney *U*, Cohen's *d*, coefficient of variation).
+9. **Reporting & Reproducibility** — Outputs JSON reports, standalone HTML reports, Evidence Grades (`A`–`F`), CMake/Makefile/Shell exports, and executable `clang | opt | clang -x ir -` commands.
 
 ---
 
-## 🔬 System Workflow Architecture
+## Architecture
+
+### System Architecture
 
 ```mermaid
 flowchart TD
-    A[C/C++ Workload Source] --> B[AST Feature Extraction & Profiling]
-    B --> C[Empirical Baseline Benchmarking: -O0 / -O1 / -O2 / -O3]
-    C --> D{Pipeline Seeding}
-    D -->|Offline Heuristics| E[Microarchitecture-Biased Hardware Seeds]
-    D -->|LLM Guidance| F[AI Pass Candidate Synthesis]
-    E --> G[Genetic Algorithm Phase-Order Evolution Engine]
+    A["C/C++ Workload (+ optional --cflags / compile_commands.json)"] --> B["AST Feature Extraction (clang JSON AST)"]
+    B --> C["Baseline Compilation & Verification (-O0..-O3 / -Os / -Oz)"]
+    B --> D{"Candidate Seeding"}
+    D -->|"--no-llm (default offline)"| E["HeuristicSeedClient (AST-based)"]
+    D -->|"Optional API key"| F["LLM Provider (OpenAI / Anthropic / Gemini)"]
+    E --> G["Pass Validator & Alias Canonicalizer"]
     F --> G
-    G --> H[LLVM Pipeline Compilation: clang -> opt NPM -> native binary]
-    H --> I[Pluggable Correctness Validation Gate]
-    I -->|Failed / Miscompiled| J[Automatic Discard & Crash Analysis]
-    I -->|Verified Correct| K[Fresh Multi-Sample Confirmation Benchmarking]
-    K --> L[Statistical Verification: Welch t-test, Mann-Whitney U, Cohen's d]
-    L --> M[Evidence Grading: Grade A / B / C / D / F]
-    M --> N[Structured JSON & Interactive Standalone HTML Reports]
-    N --> O[autotune apply / export / guard / reproduce]
+    G --> H["Genetic Algorithm Search"]
+    H --> I["LLVM Toolchain: clang -> opt -passes=... -> clang/clang++"]
+    I --> J["Subprocess Runner (process-group timeout)"]
+    J --> K{"Correctness Gate"}
+    K -->|"FAIL"| L["Reject Candidate"]
+    K -->|"PASS"| M["Multi-Sample Benchmarking & Confirmation"]
+    M --> N["Statistical Grading (Welch t-test, Mann-Whitney U, Cohen's d)"]
+    N --> O["JSON / HTML Reports & Executable Repro Command"]
+```
+
+The LLM seeding path is **strictly optional**. With `--no-llm` (or without configured credentials), Autotune Doctor runs entirely locally using `HeuristicSeedClient`. Every candidate—whether from heuristics, an LLM, or GA mutation—passes through the same pass validator, compilation pipeline, and correctness gate.
+
+### Candidate Evaluation Lifecycle
+
+```mermaid
+flowchart LR
+    S["PassSequence"] --> V["Validate & Canonicalize"]
+    V --> C["Compile Bitcode -> opt -> Binary"]
+    C -->|"Error / Crash"| R1["Discard"]
+    C -->|"OK"| X["Execute in Subprocess Timeout"]
+    X -->|"Crash / Timeout"| R2["Discard"]
+    X -->|"Exit 0"| E{"Matches Baseline?"}
+    E -->|"No"| R3["Discard"]
+    E -->|"Yes"| B["Benchmark & Cache Result"]
 ```
 
 ---
 
-## 🚀 Quick Start
+## Core Features
 
-### 1. Installation
+| Feature | Status | Benefit |
+| :--- | :--- | :--- |
+| **LLVM New Pass Manager (`opt -passes=...`)** | Implemented | Targets modern LLVM 14–22 syntax; 43/43 `KNOWN_VALID_PASSES` verified on Homebrew LLVM 22.1.8 |
+| **AST-Based Structural Analysis** | Implemented | Extracts loop, memory, and compute features via Clang JSON AST without modifying source code |
+| **Offline Heuristic Seeding (`--no-llm`)** | Implemented | Runs with zero network calls; verified with `socket.socket.connect` blocked |
+| **Optional LLM Candidate Seeding** | Implemented | Supports OpenAI, Anthropic, and Gemini via OS keyring or env vars; logs sanitized fallback warnings |
+| **Genetic Phase-Ordering Search** | Implemented | Deterministic seeded search (`--seed`), multi-fidelity screening, checkpoint/resume |
+| **Real-World C/C++ Project Flags** | Implemented | `--cflags` and `--compile-commands` (`compile_commands.json`) with C++ stdlib linking via `clang++` |
+| **Correctness-Gated Evaluation** | Implemented | Exit-code, stdout, exact output, checksum, and numeric tolerance validators |
+| **Multi-Layer Persistent Caching** | Implemented | Caches compilation, correctness, and performance keyed by source, flags, pipeline, and toolchain |
+| **Statistical Confirmation & Grading** | Implemented | Fresh confirmation samples, Welch's *t*-test, Mann–Whitney *U*, Cohen's *d*, Evidence Grade A–F |
+| **CI Regression Guard & Build Export** | Implemented | `autotune guard`, `action.yml`, JSON/HTML/Markdown reports, CMake/Makefile/Shell export |
+| **OS-Level Security Sandbox (cgroups/seccomp)** | Not implemented | Process-group + timeout isolation only; see [Correctness & Execution Isolation](#correctness-and-execution-isolation) |
+| **Linux `perf` Hardware Counters** | Linux only | Unavailable on macOS (`E-01` warning emitted automatically) |
+
+---
+
+## Installation
+
+### Requirements
+- **Python**: `3.11` or `3.12`
+- **LLVM / Clang**: `clang`, `clang++`, and `opt` (verified on Homebrew LLVM/Clang `22.1.8` on macOS ARM64)
+- **Operating Systems**: macOS (`arm64`) and Linux (`x86_64`, `arm64`)
+
+### Install from PyPI (Recommended)
 
 ```bash
-# Recommended (isolated CLI install via pipx):
+# Isolated CLI install (recommended)
 pipx install autotune-doctor
 
-# Or via pip:
+# Or standard pip
 pip install autotune-doctor
+```
 
-# Or zero-setup Docker (includes LLVM/Clang toolchain):
+### Install LLVM / Clang
+
+**macOS (Homebrew):**
+```bash
+brew install llvm
+# Optional: add Homebrew LLVM to PATH
+export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
+```
+
+**Ubuntu / Debian:**
+```bash
+sudo apt-get update
+sudo apt-get install -y clang llvm
+```
+
+### Zero-Setup Docker
+
+```bash
 docker run --rm -v "$PWD:/work" ghcr.io/youknowme19/autotune doctor /work/kernel.c
+```
 
-# Or Homebrew (macOS / Linux):
-brew install --HEAD packaging/homebrew/autotune.rb
+### Install from Source (Development)
 
-# Or install latest developer build from source:
+```bash
 git clone https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor.git
 cd Autotune-The-Phase-Ordering-CLI-Doctor
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
 pip install -e ".[dev]"
 ```
 
-### 2. Verify Toolchain Health
+### Verify Toolchain Detection
 
 ```bash
 autotune doctor
 ```
 
+This checks Python version, OS/architecture, detected `clang` and `opt` binary paths/versions, measurement backend, and power state (warning when running on battery power).
+
+### Troubleshooting
+- **`autotune: command not found`**: Ensure your virtualenv is active or `~/.local/bin` (used by `pipx`) is on `PATH`.
+- **`opt` not found**: Install LLVM (`brew install llvm` or `apt-get install llvm`) and ensure its `bin/` directory is on `PATH`, or set `AUTOTUNE_OPT_PATH` / `AUTOTUNE_CLANG_PATH`.
+- **Invalid pass error**: Ensure `clang` and `opt` come from the same LLVM major version.
+- **API key missing**: Pass `--no-llm` for fully offline mode, or run `autotune config` to store a provider key in your OS keyring.
+
+---
+
+## Quick Start
+
+Run an end-to-end offline diagnostic and optimization against `clang -O3` on the included `matrix_transpose` example:
+
+```bash
+# 1. Verify toolchain health
+autotune doctor
+
+# 2. Diagnose baseline structure and -O3 execution
+autotune diagnose examples/matrix_transpose/kernel.c -w examples/matrix_transpose/input.txt
+
+# 3. Search for an improved LLVM pass pipeline (100% offline)
+autotune doctor examples/matrix_transpose/kernel.c \
+  -w examples/matrix_transpose/input.txt \
+  --baseline -O3 \
+  --no-llm \
+  --population 10 \
+  --generations 5 \
+  --seed 42 \
+  --output-json report.json \
+  --output-html report.html
+
+# 4. Explain the winning pipeline and verify reproduction
+autotune explain report.json
+autotune reproduce report.json
+```
+
+**Real-World C/C++ Projects (Headers, Macros, Libraries, CMake):**
+
+```bash
+# Supply compiler and linker flags directly
+autotune doctor src/kernel.cpp --cflags "-I./include -DFULL_PRECISION -lm -march=native"
+
+# Or auto-extract flags from CMake / Meson / Bear compile_commands.json
+autotune doctor src/kernel.cpp --compile-commands build/compile_commands.json
+```
+
+---
+
+## CLI Reference
+
+All commands below were verified with `autotune <command> --help` (30/30 exit `0`). Run `autotune <command> --help` for full option lists.
+
+### Diagnostics
+| Command | Purpose | Example |
+| :--- | :--- | :--- |
+| `doctor [SOURCE]` | Check toolchain health (no arg) or run full optimization workflow | `autotune doctor examples/matrix_transpose/kernel.c --no-llm` |
+| `status` | Display toolchain, cache footprint, and KnowledgeStore summary | `autotune status` |
+| `diagnose SOURCE` | Analyze C/C++ AST, loops, and baseline `-O3` execution | `autotune diagnose examples/conv2d/kernel.c` |
+| `profile SOURCE` | Inspect workload AST characteristics and optimization areas | `autotune profile examples/matrix_transpose/kernel.c` |
+| `version` | Print version, compiler toolchain, and platform diagnostics | `autotune version` |
+
+### Optimization & Search
+| Command | Purpose | Example |
+| :--- | :--- | :--- |
+| `search SOURCE` | Run genetic phase-ordering search with multi-layer caching | `autotune search examples/matrix_transpose/kernel.c -w examples/matrix_transpose/input.txt --no-llm -p 10 -g 5 -s 42` |
+| `optimize SOURCE` | Orchestrate end-to-end optimization, grading, and export | `autotune optimize examples/conv2d/kernel.c` |
+| `resume SNAPSHOT` | Resume an interrupted GA search from a snapshot ID | `autotune resume <snapshot_id>` |
+| `apply REPORT` | Materialize winning pipeline into `.ll`, `.s`, binary, and manifest | `autotune apply report.json` |
+
+### Benchmarking & Verification
+| Command | Purpose | Example |
+| :--- | :--- | :--- |
+| `bench-suite DIR` | Batch stress-test a directory of C/C++ kernels in parallel | `autotune bench-suite examples/` |
+| `validate` | Run validation harness on curated example benchmarks | `autotune validate` |
+| `reproduce REPORT` | Rebuild and re-verify correctness and performance from a report | `autotune reproduce report.json` |
+| `guard SOURCE` | CI performance regression guard against a reference report | `autotune guard kernel.c --reference ref.json --threshold 0.05 --ci` |
+| `gate REPORT` | Evaluate a search report against a minimum speedup threshold | `autotune gate report.json` |
+
+### Configuration, Knowledge & Explanation
+| Command | Purpose | Example |
+| :--- | :--- | :--- |
+| `config` | Store LLM API credentials securely in OS keyring | `autotune config` |
+| `init` | Initialize Autotune config and CI templates in a project | `autotune init` |
+| `explain REPORT` | Explain winning LLVM passes, mechanics, and statistical evidence | `autotune explain report.json` |
+| `knowledge` | Inspect cross-run SQLite `KnowledgeStore` records | `autotune knowledge` |
+| `inspect` | Inspect LLVM IR transformations and assembly metrics | `autotune inspect report.json` |
+| `diff-ir` | Display structural LLVM IR diff between baseline and candidate | `autotune diff-ir report.json` |
+
+### Reporting & Artifact Management
+| Command | Purpose | Example |
+| :--- | :--- | :--- |
+| `report REPORT` | Generate a standalone offline HTML report from JSON | `autotune report report.json` |
+| `markdown REPORT` | Render a GitHub Flavored Markdown summary table for PRs | `autotune markdown report.json` |
+| `export REPORT` | Export reproducible JSON, Shell, CMake, or Make recipes | `autotune export report.json` |
+| `bundle` | Create a self-contained reproduction bundle | `autotune bundle report.json` |
+| `compare` | Compare two search reports or Heuristic vs. LLM runs | `autotune compare report_a.json report_b.json` |
+| `diff` | Side-by-side diff of two optimization reports | `autotune diff report_a.json report_b.json` |
+| `history` | Query past optimization experiments and evidence | `autotune history` |
+| `runs` | Manage local `.autotune/runs/` directories | `autotune runs` |
+| `cache` | Inspect or manage the persistent compilation/benchmark cache | `autotune cache` |
+| `completion` | Generate shell autocompletion (`bash`, `zsh`, `fish`) | `autotune completion zsh` |
+
+---
+
+## Benchmarks and Experimental Results
+
+Full methodology, raw machine-readable JSON reports, and reproduction commands are archived in [AUDIT/BENCHMARK_METHODOLOGY.md](AUDIT/BENCHMARK_METHODOLOGY.md), [AUDIT/BENCHMARK_RESULTS.md](AUDIT/BENCHMARK_RESULTS.md), and [AUDIT/REPRODUCIBILITY_GUIDE.md](AUDIT/REPRODUCIBILITY_GUIDE.md).
+
+### Test Environment
+- **Hardware:** Apple M4 (`arm64-apple-darwin25.6.0`)
+- **Compiler:** Homebrew LLVM/Clang `22.1.8` (`/opt/homebrew/opt/llvm/bin/clang`, `/opt/homebrew/opt/llvm/bin/opt`)
+- **Workload:** `examples/matrix_transpose/kernel.c` with stdin `examples/matrix_transpose/input.txt` (`100`)
+- **Mode:** Strictly offline (`--no-llm`), population `10`, generations `5`, `3` warmups + `10` measured runs
+- **Note:** Measured on battery power (DVFS warning recorded in [AUDIT/BASELINE_REPORT.md](AUDIT/BASELINE_REPORT.md)).
+
+### 1. Multi-Seed Reproduction (`autotune doctor` vs `clang -O3`)
+
+| Seed | `clang -O3` Baseline | Autotune Candidate | Confirmed Speedup | Correctness | Grade | Winning Pass Pipeline |
+| :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `42` | 72.173 ms | 55.981 ms | **1.29×** | PASS | A | `gvn, mem2reg, invalidate<all>, gvn, memcpyopt, mem2reg` |
+| `123` | 72.489 ms | 57.300 ms | **1.27×** | PASS | A | `gvn, mem2reg, gvn-hoist, gvn, invalidate<all>` |
+| `999` | 72.692 ms | 56.582 ms | **1.28×** | PASS | A | `lower-atomic, gvn, mem2reg, sccp, mem2reg` |
+| `2026` | 73.637 ms | 59.059 ms | **1.25×** | PASS | A | `gvn, invalidate<all>, mem2reg, gvn, gvn-hoist` |
+
+### 2. Separate Independent `-O0`..`-O3` Sweep vs Seed 42 NPM Pipeline
+
+All binaries produced the exact identical output checksum: `Matrix Transpose Check B[256][256]: 1313.2899`.
+
+| Configuration | Median (ms) | Mean (ms) | Stdev (ms) | Speedup vs `-O3` |
+| :--- | :---: | :---: | :---: | :---: |
+| `clang -O0` | 78.112 | 78.109 | 0.793 | 0.91× |
+| `clang -O1` | 73.603 | 75.005 | 7.804 | 0.96× |
+| `clang -O2` | 72.654 | 72.373 | 1.849 | 0.98× |
+| `clang -O3` | 70.943 | 71.064 | 1.662 | 1.00× |
+| `seed42_npm` (`-x ir -`) | **54.791** | **55.398** | 2.400 | **1.295×** |
+
+These measurements are specific to this strided `matrix_transpose` kernel, compiler version, and Apple M4 hardware. They are **not** a universal guarantee that custom pass pipelines will outperform `-O3` on arbitrary workloads.
+
+---
+
+## Correctness and Execution Isolation
+
+Every candidate is compiled, executed, and validated **before** it is eligible for performance ranking:
+- Non-zero exit codes, POSIX signals (`SIGSEGV`, `SIGABRT`, etc.), and timeouts are rejected.
+- Built-in validators (`ExitCode`, `Stdout`, `ExactOutput`, `Checksum`, `NumericTolerance`) verify equivalence against the baseline output.
+- Generated reproduction commands use valid `opt -passes='function(...)'` and `clang -x ir -` pipelines (verified end-to-end by regression tests).
+
+**Honest Isolation Threat Model:** `SandboxExecutor` enforces **process-group isolation (`start_new_session=True`), wall-clock timeouts (`kill_process_group`), and a post-read 10 MB stream truncation cap**. It is **not** an OS-level security sandbox (no namespaces, cgroups, or seccomp). Do not run untrusted C/C++ code outside a disposable VM or hardened container. See [AUDIT/SECURITY_AUDIT.md](AUDIT/SECURITY_AUDIT.md) and [AUDIT/CORRECTNESS_VALIDATION.md](AUDIT/CORRECTNESS_VALIDATION.md).
+
+---
+
+## Offline Mode
+
+Pass `--no-llm` to disable all external LLM API calls:
+
+- Candidate seeding uses `HeuristicSeedClient` driven purely by local AST features.
+- Genetic search, LLVM compilation, correctness checks, benchmarking, caching, and reporting all operate locally.
+- Verified with `socket.socket.connect` monkeypatched to fail in [tests/unit/test_audit_regressions.py](tests/unit/test_audit_regressions.py): zero network connections were attempted.
+
+---
+
+## Project Structure
+
 ```text
-Autotune v0.5.0
-Phase-Ordering CLI Doctor
-
-                         System & Toolchain Diagnostics                         
-┏━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Check Component     ┃ Status ┃ Details                                       ┃
-┡━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ Python Version      │ [OK]   │ 3.11.15                                       │
-│ OS & Architecture   │ [OK]   │ Darwin (arm64 - Apple Silicon)                │
-│ Clang Compiler      │ [OK]   │ /opt/homebrew/opt/llvm/bin/clang (v22.1.8)    │
-│ LLVM Opt Binary     │ [OK]   │ /opt/homebrew/opt/llvm/bin/opt (v22.1.8)      │
-│ Measurement Backend │ [OK]   │ macOS high-precision monotonic timing         │
-└─────────────────────┴────────┴───────────────────────────────────────────────┘
-```
-
-### 3. Optimize a Workload (Flagship Command)
-
-```bash
-autotune doctor examples/conv2d/kernel.c --preset quick --baseline -O0
-```
-
-```text
-╭──────────────────────────────────────────────────────────╮
-│ AUTOTUNE DOCTOR                                          │
-│ AI-Guided LLVM Phase-Ordering Optimization & Diagnostics │
-╰──────────────────────────────────────────────────────────╯
-Analyzing kernel.c (Preset: quick)...
-  Gen 01/04 [━━━━━╸──────────────] | Best:  48.494 ms | Gain:  1.47x | Diversity: 1.00 | Valid: 8
-  Gen 02/04 [━━━━━━━━━━╸─────────] | Best:  48.494 ms | Gain:  1.47x | Diversity: 0.62 | Valid: 7
-  Gen 03/04 [━━━━━━━━━━━━━━━╸────] | Best:  48.037 ms | Gain:  1.48x | Diversity: 0.88 | Valid: 7
-  Gen 04/04 [━━━━━━━━━━━━━━━━━━━━╸] | Best:  45.998 ms | Gain:  1.55x | Diversity: 0.88 | Valid: 8
-
-🏆 OPTIMIZATION FOUND
-  - Baseline (-O0):  71.217 ms
-  - Autotune Winner: 45.998 ms
-  - Confirmed Gain:  1.55× (Grade A — IMPROVED)
-  - Correctness:     ✓ PASS
-  - Statistical p:   0.0000 (Cohen's d: 56.27)
-
-Winning pass pipeline:
-  sroa → loop-rotate → licm → instcombine → loop-unroll
-
-Artifacts:
-  - JSON Report: .autotune/runs/run_20260905_195221_f6b2f20b/report.json
-  - HTML Report: .autotune/runs/run_20260905_195221_f6b2f20b/report.html
-
-Reproduce:
-  autotune reproduce .autotune/runs/run_20260905_195221_f6b2f20b/report.json
+autotune/
+├── src/autotune/          # Core package (CLI, LLVM driver, AST, GA, LLM, sandbox, reporting, services)
+├── tests/
+│   ├── unit/              # Unit and regression tests (including test_audit_regressions.py)
+│   └── integration/       # End-to-end CLI, cache, compiler, and example kernel tests
+├── examples/              # 15 curated C/C++ benchmark workloads
+├── docs/                  # Technical guides, CLI reference, architecture, launch kit
+├── AUDIT/                 # Engineering audit reports, baseline, benchmarks, security, packaging
+├── RESEARCH/              # Literature review, related work, research gaps, LLVM readiness
+├── FINAL_REPORT/          # Repository cleanup and hygiene report
+├── packaging/homebrew/    # Homebrew formula
+├── cmake/                 # CMake integration helper
+├── scripts/               # Environment checks, PolyBench fetcher, demo and release scripts
+├── .github/               # CI, Docker/GHCR, PyPI, binary workflows and issue/PR templates
+├── Dockerfile             # Zero-setup Python + Clang/LLVM container
+├── action.yml             # GitHub Action for autotune guard
+├── CITATION.cff           # Citation metadata
+└── pyproject.toml         # Package metadata and build configuration
 ```
 
 ---
 
-## 🛠️ CLI Command Reference
+## Testing and Quality Assurance
 
-### `autotune doctor`
-Flagship end-to-end workload optimization, evidence grading, and diagnostics.
-
-```bash
-autotune doctor <source> [OPTIONS]
-
-Options:
-  -b, --baseline TEXT                   Baseline optimization level [-O0|-O1|-O2|-O3|-Os|-Oz] (default: -O3)
-  -p, --preset [quick|balanced|aggressive] Search preset budget (default: balanced)
-  -w, --workload PATH                   Path to stdin workload input file
-  --args TEXT                           Space-separated argv arguments passed to executable
-  --correctness-strategy [exitcode|numeric] Validation verification strategy
-  -o, --output-json PATH                Path to export structured JSON report
-  --export-sh PATH                      Export standalone reproduction shell script
-  --cflags TEXT                         Extra compiler/linker flags (e.g. "-I./include -lm -march=native")
-  --compile-commands PATH               Path to compile_commands.json to auto-extract project flags
-  --no-llm                              Enforce 100% offline heuristic search (zero network calls)
-```
-
-**Real-World C/C++ Project Usage (CMake / Custom Headers / Libraries):**
-```bash
-# Pass custom include paths, macros, and libraries directly:
-autotune doctor src/solver.cpp --cflags "-I./include -DFULL_PRECISION -lm -march=native"
-
-# Or auto-extract flags from your CMake/Meson/Bear compilation database:
-autotune doctor src/solver.cpp --compile-commands build/compile_commands.json
-```
-
-### `autotune profile`
-Inspects AST structural complexity, loop depths, memory vs compute intensity, and suggests pass families.
+Run the full test suite locally:
 
 ```bash
-autotune profile examples/matrix_transpose/kernel.c
-# Machine-readable JSON output for tooling pipelines:
-autotune profile examples/matrix_transpose/kernel.c --json
+# All unit, regression, and integration tests
+pytest -q
+
+# Focused audit regression suite (LLVM 22 passes, offline check, -x ir - reproducer)
+pytest tests/unit/test_audit_regressions.py -v
 ```
 
-### `autotune explain`
-Generates human-readable, scientifically grounded explanations of why the winning pass sequence outperformed baseline.
-
-```bash
-autotune explain .autotune/runs/run_latest/report.json
-```
-
-Explicitly deconstructs performance gains into:
-* **Observed Facts**: Verified empirical runtimes, standard deviation, p-value, instruction delta.
-* **Inferred Compiler Mechanics**: Concrete transformations executed by each LLVM pass.
-* **Hypothesized Synergies**: Inter-pass interactions (e.g., SROA scalarization enabling loop vectorization).
-
-### `autotune apply`
-Applies the winning pass pipeline and generates production compiler artifacts without mutating user source code.
-
-```bash
-autotune apply report.json --output-dir ./build/autotune/
-```
-
-Emits:
-* `kernel.ll` — Raw unoptimized LLVM IR.
-* `kernel.optimized.ll` — Bitcode transformed by the winning pass sequence.
-* `kernel.s` — Native target machine assembly.
-* `kernel.bin` — Compiled native binary executable.
-* `manifest.json` — Toolchain triple, SHA-256 provenance hashes, and exact compilation flags.
-
-### `autotune export`
-Exports reproducible compilation recipes into standard build systems.
-
-```bash
-# Export CMake integration snippet:
-autotune export report.json --format cmake -o autotune.cmake
-
-# Export Makefile snippet:
-autotune export report.json --format make -o Makefile.autotune
-
-# Export standalone shell script:
-autotune export report.json --format shell -o build_optimized.sh
-```
-
-### `autotune guard`
-Continuous Integration performance gate preventing speed and correctness regressions.
-
-```bash
-# Fail CI build if candidate regresses by more than 3%:
-autotune guard examples/matrix_transpose/kernel.c --reference report.json --threshold 0.03
-
-# Strict environment mode (fails if CPU architecture or LLVM major version changes):
-autotune guard examples/matrix_transpose/kernel.c --reference report.json --strict-env --ci
-```
+**Latest Verified Result (macOS ARM64, Python 3.11.15, Homebrew LLVM 22.1.8):**
+- **173 passed in 66.74s** (post-cleanup on branch `chore/repository-cleanup`).
+- **43/43** `KNOWN_VALID_PASSES` accepted by installed `opt 22.1.8`.
+- **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `ruff` critical checks (`E9,F63,F7,F82`) and tests on Ubuntu and macOS across Python `3.11` and `3.12`.
 
 ---
 
-## 🛡️ Continuous Integration Guard Gate
+## Research and Related Work
 
-Integrate Autotune directly into your GitHub Actions workflow to block regressions in pull requests:
+Autotune Doctor builds on established compiler phase-ordering literature (Cooper et al., OpenTuner, CompilerGym, Ashouri et al., Meta LLM Compiler). See:
 
-```yaml
-name: Performance Regression Guard
+- [RESEARCH/LITERATURE_REVIEW.md](RESEARCH/LITERATURE_REVIEW.md)
+- [RESEARCH/RELATED_WORK_COMPARISON.md](RESEARCH/RELATED_WORK_COMPARISON.md)
+- [RESEARCH/RESEARCH_GAPS.md](RESEARCH/RESEARCH_GAPS.md)
+- [RESEARCH/LLVM_ECOSYSTEM_READINESS.md](RESEARCH/LLVM_ECOSYSTEM_READINESS.md)
 
-on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+---
 
-jobs:
-  autotune-guard:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install LLVM & Clang
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev
-      - name: Install Autotune
-        run: pip install autotune-doctor
-      - name: Verify Performance Gate
-        run: |
-          autotune guard src/kernel.c --reference benchmarks/golden_report.json --threshold 0.05 --ci
+## Contributing
+
+Contributions from compiler engineers, Python developers, and researchers are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+```bash
+git clone https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor.git
+cd Autotune-The-Phase-Ordering-CLI-Doctor
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+git checkout -b feat/my-improvement
+pytest -q
 ```
 
----
-
-## 📈 Statistical Rigor & Evidence Grades
-
-Autotune does not rely on single-run measurements. Every candidate is evaluated using interleaved runs, Coefficient of Variation (`CV%`) noise checks, and non-parametric statistical tests:
-
-* **Welch's t-test**: Parametric two-sample t-test for unequal variances ($p$-value).
-* **Mann-Whitney U test**: Non-parametric rank-sum test robust against timing outliers.
-* **Cohen's d**: Standardized effect size quantifying practical optimization impact ($d > 0.8$ denotes large effect).
-
-### Evidence Grading Matrix
-
-| Grade | Classification | Speedup ($\times$) | Statistical Criteria | Action |
-| :---: | :--- | :---: | :--- | :--- |
-| **A** | `IMPROVED` | $\ge 1.05\times$ | $p < 0.05$, $d > 0.5$, CV $< 10\%$ | Eligible for Production & Knowledge Store |
-| **B** | `MODEST_GAIN` | $1.02\times - 1.05\times$ | $p < 0.05$, $d > 0.2$, CV $< 12\%$ | Statistically significant minor improvement |
-| **C** | `NOISY_IMPROVEMENT` | $> 1.02\times$ | $p \ge 0.05$ or High Variance | Improvement observed but noisy |
-| **D** | `PARITY` | $0.98\times - 1.02\times$ | Indistinguishable from Baseline | Optimization neutral |
-| **F** | `REGRESSION` / `FAIL` | $< 0.98\times$ or Error | Incorrect output, crash, or slowdown | Immediate Discard |
+Good first contribution areas:
+- Adding target workloads or PolyBench/C cross-platform benchmarks.
+- Integrating LLVM optimization remarks (`-fsave-optimization-record`) into `explain`.
+- Improving streaming output limits and POSIX `setrlimit` bounds in `SandboxExecutor`.
+- Adding Linux `x86_64` / `arm64` benchmark reproductions.
 
 ---
 
-## 🔒 Security & Privacy
+## Roadmap
 
-* **Zero Secret Leakage**: API keys stored via `autotune config keyring` utilize native OS Keyring mechanisms (`Keychain` on macOS, `SecretService` on Linux) and are never logged, serialized into JSON reports, or committed.
-* **100% Offline Capability**: With `--no-llm`, Autotune runs entirely locally using AST heuristics and genetic algorithms with zero network calls.
-* **Non-Destructive**: `autotune apply` outputs to `.autotune/artifacts/` or custom directories; original source files are never altered.
+- **Completed:** LLVM 14–22 NPM driver, alias canonicalization (43/43 on LLVM 22.1.8), `--cflags` / `--compile-commands`, C++ stdlib linking, offline `--no-llm` mode, correctness gates, statistical confirmation, GHCR Dockerfile, `CITATION.cff`, audit fixes and regression suite.
+- **In Progress:** Repository cleanup and documentation alignment (`chore/repository-cleanup`).
+- **Planned:** In-kernel timing parser (`__AUTOTUNE_TIME_NS__`) in `MacOSPerformanceRunner`, streaming pre-OOM stdout caps in `SandboxExecutor`, `BASELINE_FAILURE` explicit verdict, expanded `stress/orchestrator.py` failure classification.
+- **Research Opportunities:** Controlled LLM-vs-heuristic multi-seed ablations, cross-architecture Linux `x86_64` benchmarks, optimization-remarks root-cause attribution, multi-TU LTO bitcode tuning.
 
 ---
 
-## 📄 License & Citations
+## Limitations
 
-Autotune is distributed under the **Apache 2.0 License**. See [LICENSE](LICENSE) for details.
+- **LLVM version sensitivity:** Valid passes and pass behavior vary across LLVM major releases; `clang` and `opt` should match.
+- **Platform testing:** Primary deep audit performed on macOS `arm64` (Apple M4); Linux `perf` counters are unavailable on macOS.
+- **Workload dependence:** Speedups over `-O3` are workload-specific and not guaranteed across general applications.
+- **Subprocess timing overhead:** `MacOSPerformanceRunner` includes process spawn overhead, which can increase variance on very fast (`<10 ms`) kernels.
+- **Execution isolation:** Process-group timeouts only; not a security sandbox for untrusted code.
+- **Correctness boundaries:** Output equivalence checks cannot prove the absence of all undefined behavior or latent compiler bugs.
 
-If you use Autotune in your research or production systems, please cite:
+---
 
-```bibtex
-@software{autotune_doctor_2026,
-  author = {Autotune Contributors},
-  title = {Autotune: AI-Guided LLVM Phase-Ordering Optimization & Diagnostics System},
-  year = {2026},
-  publisher = {GitHub},
-  journal = {GitHub repository},
-  howpublished = {\url{https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor}}
-}
-```
+## License and Acknowledgements
+
+Licensed under the [Apache License 2.0](LICENSE).
+
+Autotune Doctor builds on top of the [LLVM Compiler Infrastructure](https://llvm.org/) and [Clang](https://clang.llvm.org/). To cite this software in academic work, see [CITATION.cff](CITATION.cff).
