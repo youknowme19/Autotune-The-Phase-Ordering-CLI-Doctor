@@ -5,6 +5,8 @@
 - **Cleanup Branch**: `chore/repository-cleanup` (NOT pushed to `main`)
 - **Push Policy**: Local cleanup branch only; awaiting explicit approval before pushing or merging.
 
+> **Status Addendum (2026-12-29):** Following user approval, `chore/repository-cleanup` (cleanup commit `036d74d` and README rewrite `37af938`) was subsequently pushed and fast-forward merged into `main`. The notes below reflect the historical state at the time the cleanup report was written.
+
 ---
 
 ## 1. Original vs. Final Root Structure

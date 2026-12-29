@@ -27,8 +27,8 @@ Autotune is an AI-guided LLVM phase-ordering optimization engine designed to sys
         +-------------------------------------------------------------+
         |                 Candidate Generation & Seeding              |
         |                                                             |
-        |  * LLM-Guided Seeding (DeepSeek, OpenAI, Anthropic, Gemini) |
-        |  * AST Heuristic Seeding (100% Offline Domain Rules)         |
+        |  * Optional LLM Seeding (OpenAI, Anthropic, Gemini)          |
+        |  * AST Heuristic Seeding (100% Offline Domain Rules)        |
         +-------------------------------------------------------------+
                                               |
                                               v
@@ -74,11 +74,13 @@ Autotune is an AI-guided LLVM phase-ordering optimization engine designed to sys
 ### B. LLVM Compiler Pipeline Driver (`src/autotune/llvm/`)
 * Manages the lowering of user C/C++ code to LLVM IR:
   ```bash
-  clang -O0 -Xclang -disable-O0-optnone -emit-llvm -S source.c -o raw.ll
-  opt -passes="pass1,pass2,..." raw.ll -S -o optimized.ll
-  clang optimized.ll -o native.bin
+  clang/clang++ -O0 -Xclang -disable-O0-optnone -emit-llvm -c source.c -o raw.bc
+  opt -passes="function(pass1,pass2,...)" raw.bc -o optimized.bc
+  clang/clang++ optimized.bc -o native.bin
   ```
-* Supports cross-platform toolchain discovery across macOS (`/opt/homebrew`, Xcode) and Linux (`/usr/bin/clang-[14-19]`).
+* Routes C++ compilation and linking through `clang++` (defaulting to `-std=c++20` when no `-std=` flag is provided), splits `--cflags` into compile/link stages, and supports `compile_commands.json` via `--compile-commands`.
+* Canonicalizes pass aliases (e.g., `slp-vectorize` → `slp-vectorizer`, `loweratomic` → `lower-atomic`) before invoking `opt`.
+* Supports cross-platform toolchain discovery across macOS (`/opt/homebrew/opt/llvm/bin`, `/usr/local/opt/llvm/bin`) and Linux (`/usr/bin`, `/usr/lib/llvm-*/bin`).
 
 ### C. Search & Exploration Engine (`src/autotune/search/`)
 * **Genetic Algorithm**: Maintains a population of pass pipelines. Evaluates fitness via speedup ratio relative to baseline `-O3`.
@@ -86,10 +88,10 @@ Autotune is an AI-guided LLVM phase-ordering optimization engine designed to sys
 * **Multi-Armed Bandit (UCB1)**: Balances exploration of under-tested pass families with exploitation of passes that historically produced significant speedups.
 * **Persistent Cache**: Cryptographically hashes source code, compiler flags, and target architecture to prevent redundant compilations.
 
-### D. Correctness & Benchmarking (`src/autotune/benchmark/`)
-* Executes binaries inside an isolated subprocess sandbox with configurable timeouts and resource limits.
-* Verifies correctness using pluggable strategies: `ExactOutputValidator`, `NumericToleranceValidator`, `ChecksumValidator`, `FileDigestValidator`, and `CompositeValidator`.
-* Benchmarking incorporates warmup runs, CPU frequency stabilization pauses, and coefficient of variation (`CV%`) tracking to flag noisy environments.
+### D. Correctness & Benchmarking (`src/autotune/benchmark/` & `src/autotune/sandbox/`)
+* Executes binaries via `subprocess.Popen(..., start_new_session=True)` with wall-clock timeout enforcement (`kill_process_group`) and a post-read 10 MB stdout/stderr truncation cap. **This is process management, not an OS-level security sandbox** (no Linux namespaces, cgroups, seccomp, or `RLIMIT_AS` memory limits).
+* Verifies correctness using pluggable strategies: `ExitCodeValidator`, `StdoutValidator`, `ExactOutputValidator`, `ChecksumValidator`, and `NumericToleranceValidator`.
+* Benchmarking runs warmup iterations followed by timed `time.perf_counter_ns()` repetitions (wrapping full subprocess execution, including spawn overhead) and computes coefficient of variation (`CV%`) to flag noisy runs. It does **not** control CPU frequency governors.
 
 ### E. Evidence & Statistical Rigor (`src/autotune/reporting/evidence.py`)
 * Computes two-tailed **Welch's t-test** for unequal variances.

@@ -8,7 +8,7 @@ on:
 
 jobs:
   lint:
-    name: Code Quality & Typing
+    name: Lint & Format
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -18,21 +18,22 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Install Linting Tools
         run: |
           python -m pip install --upgrade pip
-          pip install ruff black flake8
+          pip install ruff black
 
-      - name: Run Ruff Critical Linter
+      - name: Run Ruff Critical Linter (Blocking)
         run: |
           ruff check src/ tests/ --select E9,F63,F7,F82
 
-      - name: Run Ruff Style Linter
+      - name: Run Ruff Style Linter (Advisory)
         run: |
           ruff check src/ tests/ --exit-zero
 
-      - name: Check Formatting with Black
+      - name: Check Formatting with Black (Advisory)
         run: |
           black --check --diff src/ tests/ || true
 
@@ -58,6 +59,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: "pip"
 
       - name: Install LLVM / Clang (Ubuntu)
         if: runner.os == 'Linux'
