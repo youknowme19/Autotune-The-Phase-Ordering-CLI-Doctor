@@ -2,7 +2,15 @@
 Unit tests for CorrectnessValidator and fitness gating rejection.
 """
 
-from autotune.benchmark.correctness import CorrectnessValidator
+import pytest
+
+from autotune.benchmark.correctness import (
+    CorrectnessValidator,
+    ExactOutputValidator,
+    ExitCodeValidator,
+    StdoutValidator,
+    ValidationVerdict,
+)
 from autotune.benchmark.models import BenchmarkResult, BenchmarkEnvironmentMetadata, ExecutionMetrics
 from autotune.llvm.compiler import CompilationResult
 from autotune.llvm.passes import PassSequence
@@ -102,3 +110,57 @@ def test_sandbox_executor_positive_signal_error_propagation():
         assert res.error_message is not None
         assert "SIGTRAP" in res.error_message
         assert "Trace/breakpoint trap" in res.error_message
+
+
+@pytest.mark.parametrize("strategy", [ExitCodeValidator, StdoutValidator, ExactOutputValidator])
+@pytest.mark.parametrize("candidate_success", [True, False])
+@pytest.mark.parametrize("baseline_error", [None, "Baseline timed out"])
+def test_failed_baseline_is_inconclusive(strategy, candidate_success, baseline_error):
+    baseline = SandboxExecutionResult(
+        success=False,
+        stdout="partial output",
+        stderr="baseline diagnostic",
+        exit_code=0 if baseline_error else 1,
+        error_message=baseline_error,
+        timed_out=baseline_error is not None,
+    )
+    candidate = SandboxExecutionResult(
+        success=candidate_success,
+        stdout=baseline.stdout,
+        stderr="candidate diagnostic",
+        exit_code=0 if candidate_success else -11,
+        error_message=None if candidate_success else "Candidate crashed",
+    )
+
+    result = CorrectnessValidator(strategy=strategy()).validate(baseline, candidate)
+    assert not result.is_correct
+    assert not result.is_valid
+    assert result.verdict == ValidationVerdict.INCONCLUSIVE
+    assert result.reason.startswith("BASELINE_FAILURE:")
+    assert "Candidate crashed" not in result.reason
+    assert (baseline_error or "exit code 1") in result.reason
+    assert result.baseline_exit_code == baseline.exit_code
+    assert result.candidate_exit_code == candidate.exit_code
+    assert result.baseline_stdout == baseline.stdout
+    assert result.candidate_stdout == candidate.stdout
+    assert result.baseline_stderr == baseline.stderr
+    assert result.candidate_stderr == candidate.stderr
+
+
+@pytest.mark.parametrize("strategy", [ExitCodeValidator, StdoutValidator, ExactOutputValidator])
+def test_successful_baseline_candidate_paths_are_unchanged(strategy):
+    validator = CorrectnessValidator(strategy=strategy())
+    baseline = SandboxExecutionResult(success=True, stdout="Result: 42", exit_code=0)
+    matching = SandboxExecutionResult(success=True, stdout="Result: 42", exit_code=0)
+    failed = SandboxExecutionResult(success=False, exit_code=-11, error_message="Candidate crashed")
+    mismatch = SandboxExecutionResult(
+        success=True, stdout="Result: 99", exit_code=1 if strategy is ExitCodeValidator else 0
+    )
+
+    assert validator.validate(baseline, matching).is_valid
+    failure_result = validator.validate(baseline, failed)
+    assert failure_result.verdict == ValidationVerdict.INCORRECT
+    assert failure_result.reason.startswith("Candidate execution failed:")
+    mismatch_result = validator.validate(baseline, mismatch)
+    assert mismatch_result.verdict == ValidationVerdict.INCORRECT
+    assert not mismatch_result.reason.startswith("BASELINE_FAILURE:")

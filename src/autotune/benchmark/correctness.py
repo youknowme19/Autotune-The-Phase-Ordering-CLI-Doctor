@@ -53,6 +53,26 @@ class CorrectnessStrategy(ABC):
         """Name of the validation strategy."""
         return self.__class__.__name__
 
+    def _baseline_failure(
+        self,
+        baseline_res: SandboxExecutionResult,
+        candidate_res: SandboxExecutionResult,
+    ) -> CorrectnessResult:
+        """Report an unusable reference without blaming or accepting the candidate."""
+        detail = baseline_res.error_message or f"exit code {baseline_res.exit_code}"
+        return CorrectnessResult(
+            is_correct=False,
+            verdict=ValidationVerdict.INCONCLUSIVE,
+            strategy_name=self.name,
+            reason=f"BASELINE_FAILURE: Baseline execution failed: {detail}",
+            baseline_stdout=baseline_res.stdout,
+            candidate_stdout=candidate_res.stdout,
+            baseline_stderr=baseline_res.stderr,
+            candidate_stderr=candidate_res.stderr,
+            baseline_exit_code=baseline_res.exit_code,
+            candidate_exit_code=candidate_res.exit_code,
+        )
+
     @abstractmethod
     def verify(
         self,
@@ -74,6 +94,9 @@ class ExitCodeValidator(CorrectnessStrategy):
         baseline_res: SandboxExecutionResult,
         candidate_res: SandboxExecutionResult,
     ) -> CorrectnessResult:
+        if not baseline_res.success:
+            return self._baseline_failure(baseline_res, candidate_res)
+
         if not candidate_res.success:
             return CorrectnessResult(
                 is_correct=False,
@@ -116,6 +139,9 @@ class StdoutValidator(CorrectnessStrategy):
         baseline_res: SandboxExecutionResult,
         candidate_res: SandboxExecutionResult,
     ) -> CorrectnessResult:
+        if not baseline_res.success:
+            return self._baseline_failure(baseline_res, candidate_res)
+
         if not candidate_res.success:
             return CorrectnessResult(
                 is_correct=False,
@@ -166,6 +192,9 @@ class ExactOutputValidator(CorrectnessStrategy):
         baseline_res: SandboxExecutionResult,
         candidate_res: SandboxExecutionResult,
     ) -> CorrectnessResult:
+        if not baseline_res.success:
+            return self._baseline_failure(baseline_res, candidate_res)
+
         if not candidate_res.success:
             return CorrectnessResult(
                 is_correct=False,
