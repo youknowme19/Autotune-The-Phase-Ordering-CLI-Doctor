@@ -2,14 +2,20 @@
 
 Hi everyone,
 
-I am sharing **Autotune Doctor** (`autotune-doctor` v0.6.0, Apache-2.0), an independent open-source Python CLI that explores alternative **LLVM New Pass Manager** (`opt -passes=...`) pipelines for single-file C/C++ workloads alongside `clang -O3`. It is not affiliated with or endorsed by the LLVM Project, and it does not claim to generally outperform `clang -O3` (current multi-workload evidence does not support that claim). I am posting here for constructive technical feedback from LLVM developers on the methodology and next steps.
+I built **Autotune Doctor** (`autotune-doctor` v0.6.0, Apache-2.0) to explore whether alternative LLVM New Pass Manager pipelines can help specific C/C++ kernels compared to `clang -O3`, while keeping correctness checks and statistical gates strict enough to reject noisy or regressed runs. It is an independent open-source project (not affiliated with LLVM) and does not generally beat `-O3`. I'm sharing it here to get honest feedback from LLVM developers on the methodology and what to improve next.
+
+---
+
+## AI-assisted technical material
+
+> **AI-use disclosure:** AI tools helped draft and organize substantial portions of the technical material below from the project's source code, notes, and logged benchmark runs. I reviewed the content and take responsibility for the technical claims, results, and information presented.
 
 - [Repository](https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor)
 - [Release v0.6.0](https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor/releases/tag/v0.6.0)
 - [PyPI package](https://pypi.org/project/autotune-doctor/)
 - [Technical report](https://github.com/youknowme19/Autotune-The-Phase-Ordering-CLI-Doctor/blob/main/FINAL_REPORT/OPTIMIZATION_ENGINE_V2_REPORT.md)
 
-## Try It
+### Try It
 
 ```bash
 pipx install autotune-doctor   # or: pip install autotune-doctor
@@ -29,7 +35,7 @@ autotune doctor examples/matrix_transpose/kernel.c \
   --baseline -O3 --no-llm --population 8 --generations 4 --seed 42
 ```
 
-## Architecture & Pipeline
+### Architecture & Pipeline
 
 1. **AST & Flag Extraction:** Parses C/C++ source with `clang -Xclang -ast-dump=json` (with regex fallback). Supports `--cflags` (split into compile/link stages) and `--compile-commands build/compile_commands.json`. C++ sources route compilation and linking through `clang++`.
 2. **Optimization Remarks Seeding (Offline):** Compiles the baseline with `-fsave-optimization-record=yaml` and parses `!Passed`, `!Missed`, and `!Analysis` YAML records with a lightweight dependency-free regex parser. `HeuristicSeedClient` (`--no-llm`, verified with `socket.socket.connect` blocked) uses `missed_vectorization_count` and `"gvn"`, `"licm"`, and `"regalloc"` keys in `top_missed_passes` to add targeted `default<O3>` / `default<O2>` refinement seeds. (It matches remark pass names only; it does not yet inspect detailed register-pressure IR metrics.)
@@ -38,7 +44,7 @@ autotune doctor examples/matrix_transpose/kernel.c \
 5. **Fresh Interleaved Paired Confirmation:** After search completes, the winner is freshly compiled alongside the baseline and timed in alternating AB/BA pairs (`pairs=10`, `warmup_runs=3` excluded from stats). Execution includes subprocess spawn overhead and does not control CPU frequency governors.
 6. **Statistical Decision Gate & Baseline Retention:** Computes an exact two-sided paired Student's *t*-test (`df = n - 1`), a 95% confidence interval on paired differences (reported for inspection, not used as a separate acceptance gate), and coefficient of variation (`CV%`). A conservative Bonferroni-equivalent adjustment (`min(1.0, raw_p * m)`) is applied using `m`, the number of unique valid non-baseline candidates in the final generation (excluding `default<O3>`). This is a Bonferroni correction, not a full observed-data Holm step-down procedure, and its family does not include all candidates evaluated in earlier generations. A candidate replaces the baseline only if it passes correctness, achieves `speedup >= 1.02x` (outside the 2% parity band), has adjusted `p < 0.05`, and has `CV <= 15%`. Otherwise the verified `-O3` baseline is retained (`acc_spd = 1.00x`).
 
-## Backend Lowering Finding
+### Backend Lowering Finding
 
 Originally, `emit_executable()` ran `clang opt.bc -o out.bin` without `-O3`, which unintentionally lowered `opt -passes='default<O3>'` IR through LLVM's `-O0` backend codegen (`FastISel`). On `examples/matrix_mult/kernel.c` (Apple M4, Homebrew LLVM 22.1.8), that caused a 3.93x slowdown (`50.629 ms` vs. `12.892 ms` direct `clang -O3`).
 
@@ -52,7 +58,7 @@ restored parity (`13.257 ms`) while avoiding a rerun of Clang's middle-end IR pa
 
 One observation requiring further investigation: on strided `matrix_transpose` on Apple M4 (LLVM 22.1.8), lowering IR through `-O0` backend codegen previously ran faster (`~55 ms` vs. `~71 ms` direct `-O3`). This is an observation on one kernel and machine, not a general conclusion about AArch64; backend insights on why it occurred are welcome.
 
-## 6-Workload Results (`clang -O3`, Seed 42, Offline `--no-llm`, Apple M4)
+### 6-Workload Results (`clang -O3`, Seed 42, Offline `--no-llm`, Apple M4)
 
 Measured on Apple M4 (`arm64-apple-darwin25.6.0`) with Homebrew LLVM/Clang 22.1.8, `population=8`, `generations=4`, `pairs=10`, `warmup=3`. All 6 runs were collected on battery power (`pmset -g batt`), which coincided with bimodal ~2x spikes in the raw `gemv` and `conv2d` observations (high `CV%` below). `Raw t p` shows the unadjusted historical two-sided paired Student's *t* p-values from that integrated confirmation run (collected immediately prior to wiring the Bonferroni-equivalent multiplier into `DoctorService`).
 
@@ -67,7 +73,7 @@ Measured on Apple M4 (`arm64-apple-darwin25.6.0`) with Homebrew LLVM/Clang 22.1.
 
 All six workloads passed correctness. No candidate was accepted as a performance improvement, and the verified `clang -O3` baseline was retained in every case (`acc_spd = 1.00x`). This is an honest experimental result, not evidence that Autotune Doctor beats LLVM's default optimization pipeline.
 
-## Current Limitations
+### Current Limitations
 
 - **No general `-O3` speedup is claimed:** On this 6-workload suite with a small offline budget (`population=8, generations=4`), candidates landed within `0.99x–1.01x` of `-O3`.
 - **Battery-power & spawn-overhead noise:** All 6 integrated runs were collected on battery power, timings include subprocess spawn overhead, and CPU frequency governors are not controlled. Controlled AC-power reruns and Linux `x86_64`/`arm64` benchmark data remain future work.
@@ -75,7 +81,7 @@ All six workloads passed correctness. No candidate was accepted as a performance
 - **Correctness boundaries:** Output-equivalence checks are not formal verification and cannot rule out undefined behavior or latent compiler bugs.
 - **Multiple-comparison family scope:** The conservative Bonferroni-equivalent adjustment currently uses the count of unique valid non-baseline candidates in the final generation rather than all candidates evaluated across earlier generations.
 
-## Questions for LLVM Developers
+### Questions for LLVM Developers
 
 1. What are the cleanest supported ways to perturb, ablate, or reorder passes inside `default<O3>` using LLVM's New Pass Manager?
 2. Is `clang -O3 -Xclang -disable-llvm-optzns` an appropriate approach for backend code generation after external `opt` pipelines, or would `llc -O3` followed by Clang linking be preferable?
